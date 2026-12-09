@@ -1,1 +1,68 @@
+name: Import DroidForge Stage 2
 
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-stage2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Extract Stage 2 project ZIP
+        run: |
+          test -f DroidForge-Stage2.zip
+          mkdir -p /tmp/droidforge-stage2
+          unzip -q DroidForge-Stage2.zip -d /tmp/droidforge-stage2
+
+          PROJECT_SETTINGS=$(find /tmp/droidforge-stage2 \
+            -type f -name settings.gradle.kts -print -quit)
+
+          if [ -z "$PROJECT_SETTINGS" ]; then
+            echo "settings.gradle.kts was not found in the ZIP."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT_SETTINGS")" >> "$GITHUB_ENV"
+
+      - name: Replace Android project files
+        run: |
+          mkdir -p .github/workflows
+
+          rm -rf app gradle
+          cp -a "$PROJECT_DIR/app" ./app
+          cp -a "$PROJECT_DIR/gradle" ./gradle
+
+          cp "$PROJECT_DIR/build.gradle.kts" ./build.gradle.kts
+          cp "$PROJECT_DIR/settings.gradle.kts" ./settings.gradle.kts
+          cp "$PROJECT_DIR/gradle.properties" ./gradle.properties
+          cp "$PROJECT_DIR/README.md" ./README.md
+          cp "$PROJECT_DIR/LICENSE" ./LICENSE
+          cp "$PROJECT_DIR/.gitignore" ./.gitignore
+          cp "$PROJECT_DIR/.github/workflows/android-build.yml" \
+            ./.github/workflows/android-build.yml
+
+          rm -f DroidForge-Stage2.zip
+
+      - name: Commit Stage 2 source to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No project changes to commit."
+          else
+            git commit -m "Implement Stage 2 APK decoder"
+            git push origin HEAD:main
+          fi
