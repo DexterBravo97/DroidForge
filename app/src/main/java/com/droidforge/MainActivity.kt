@@ -201,7 +201,7 @@ private fun DroidForgeHome(onSelectApk: () -> Unit) {
 
             Text("WORKSPACE", color = ForgeMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             FeatureCard(Icons.Filled.Archive, "APK Decoder", "Decode manifest and XML resources", "Ready", onClick = onSelectApk)
-            FeatureCard(Icons.Filled.Code, "Code & Resource Editor", "Browse, filter and edit extracted text/XML files", "Stage 3")
+            FeatureCard(Icons.Filled.Code, "Code & Resource Editor", "Multi-tab XML/Smali editor with syntax colours and search", "Ready")
             FeatureCard(Icons.Filled.Construction, "APK Builder", "Rebuild and prepare modified APKs", "Planned")
             FeatureCard(Icons.Filled.Security, "APK Signer", "Sign and verify your output APK", "Planned")
 
@@ -228,7 +228,7 @@ private fun DroidForgeHome(onSelectApk: () -> Unit) {
 
             Divider(color = Color(0xFF2A382F))
             Text(
-                "DroidForge 0.3.0 · Built by Sheheran Nazar",
+                "DroidForge 0.4.0 · Built by Sheheran Nazar",
                 modifier = Modifier.fillMaxWidth(),
                 color = ForgeMuted,
                 fontSize = 11.sp,

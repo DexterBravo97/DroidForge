@@ -4,9 +4,9 @@
 
 > Independent project by Sheheran Nazar — Sri Lankan Android Developer.
 
-DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 3 adds a dedicated offline workspace and basic text editor on top of the on-device APK decoder.
+DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
 
-## Current functionality — v0.3.0 (Stage 3 workspace)
+## Current functionality — v0.4.0 (Stage 4 code editor)
 
 - Select an APK using Android's document picker.
 - Read package metadata through Android's package parser (application label, package name, version, SDK levels, permissions and activities).
@@ -22,13 +22,18 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 - Create folders and blank text files; import files from Android's document picker and export individual files.
 - Bookmark folders/files and reopen recently edited files.
 - Inspect file properties including path, type, size, modified time and access flags.
-- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 2 MB per file).
-- Editor includes basic find, replace-all, undo/redo, save and unsaved-change confirmation.
+- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 5 MB per file).
+- Multi-tab editor for supported text files, preserving unsaved document state while switching tabs.
+- Syntax colouring for XML, Smali, JSON and common programming/configuration text.
+- Line-number gutter, current line status, find next/previous, case matching and regular-expression search.
+- Replace all, go to line, undo/redo, automatic indentation, duplicate line and line-comment toggling.
+- XML formatting using Android XML Pull Parser/Serializer; review formatting changes and use Undo when needed.
+- Per-tab save and unsaved-change confirmation; text-file limit increased to 5 MB.
 - Keep processing on-device; the decoder and workspace do not upload APK contents.
 
 ### Current decoder boundaries
 
-This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The current editor is a plain UTF-8 text editor without language-aware syntax highlighting, code completion or structural XML validation. It limits individual files to 2 MB. APK rebuild, alignment and signing are not implemented yet.
+This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. It does not yet provide code completion, semantic diagnostics, symbol navigation, refactoring or structural XML tree editing. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. It limits individual files to 5 MB. APK rebuild, alignment and signing are not implemented yet.
 
 The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 32 MB per compiled XML entry, and 1 GB total expanded content. Unsafe ZIP paths are rejected.
 
@@ -78,8 +83,8 @@ Have an idea for an Android application? Contact me:
 - [x] Advanced workspace with search, type filters and sorting
 - [x] Multi-select, copy/cut/paste, rename, delete and create operations
 - [x] Import/export, bookmarks, recent files and file properties
-- [x] Basic UTF-8 text editor with find/replace, undo/redo and save
-- [ ] Syntax-highlighted editor, line numbers, XML-aware editing and large-file streaming
+- [x] Multi-tab syntax-coloured text editor with line numbers, regex search/replace, go-to-line, auto-indent, XML formatting and undo/redo
+- [ ] Semantic code intelligence, completion, refactoring and large-file streaming
 - [ ] Full `resources.arsc` parsing and symbolic resource resolution
 - [ ] DEX disassembly to Smali
 - [ ] Smali assembly

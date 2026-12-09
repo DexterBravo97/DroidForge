@@ -535,7 +535,12 @@ fun WorkspaceScreen(
     }
 
     editorTarget?.let { file ->
-        TextEditorScreen(file = file, root = root, onClose = { editorTarget = null; refresh() }, onSaved = { refresh(); statusMessage = "Saved ${file.name}" })
+        ProfessionalEditorScreen(
+            initialFile = file,
+            root = root,
+            onClose = { editorTarget = null; refresh() },
+            onSaved = { savedFile -> refresh(); statusMessage = "Saved ${savedFile.name}" }
+        )
     }
 }
 
@@ -739,7 +744,7 @@ private fun InfoLine(label: String, value: String) {
 }
 
 private fun isEditableText(file: File): Boolean =
-    file.isFile && file.extension.lowercase(Locale.ROOT) in textExtensions && file.length() <= 2L * 1024L * 1024L
+    file.isFile && file.extension.lowercase(Locale.ROOT) in textExtensions && file.length() <= 5L * 1024L * 1024L
 
 private fun safeFileName(value: String): String = value.replace('/', '_').replace('\\', '_').trim()
 
