@@ -2,9 +2,11 @@
 
 **Android Engineering Toolkit — Decode. Edit. Rebuild.**
 
-DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 2 adds a working APK decoder foundation that runs locally on the Android device.
+> Independent project by Sheheran Nazar — Sri Lankan Android Developer.
 
-## Current functionality — v0.2.0
+DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 3 adds a dedicated offline workspace and basic text editor on top of the on-device APK decoder.
+
+## Current functionality — v0.3.0 (Stage 3 workspace)
 
 - Select an APK using Android's document picker.
 - Read package metadata through Android's package parser (application label, package name, version, SDK levels, permissions and activities).
@@ -12,12 +14,21 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 - Decode `AndroidManifest.xml` from Android binary XML (AXML) into readable XML.
 - Decode compiled XML files under `res/` where supported by the built-in AXML parser.
 - Preserve original binary XML files in the hidden `.droidforge-original/` workspace folder for future rebuild work.
-- Browse extracted file names and preview text/XML files inside DroidForge.
-- Keep processing on-device; the decoder does not upload APK contents.
+- Browse all extracted files in a dedicated workspace with folder navigation and breadcrumb paths.
+- Search file and folder names across the decoded project.
+- Filter by all files, text, XML, Smali, images, archives and binary files.
+- Sort entries by name, size or modified time.
+- Multi-select files and folders; copy, cut, paste, rename and delete within the private workspace.
+- Create folders and blank text files; import files from Android's document picker and export individual files.
+- Bookmark folders/files and reopen recently edited files.
+- Inspect file properties including path, type, size, modified time and access flags.
+- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 2 MB per file).
+- Editor includes basic find, replace-all, undo/redo, save and unsaved-change confirmation.
+- Keep processing on-device; the decoder and workspace do not upload APK contents.
 
 ### Current decoder boundaries
 
-This is an incremental decoder, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor, APK rebuild pipeline, alignment and signing are not implemented yet.
+This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The current editor is a plain UTF-8 text editor without language-aware syntax highlighting, code completion or structural XML validation. It limits individual files to 2 MB. APK rebuild, alignment and signing are not implemented yet.
 
 The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 32 MB per compiled XML entry, and 1 GB total expanded content. Unsafe ZIP paths are rejected.
 
@@ -64,9 +75,14 @@ Have an idea for an Android application? Contact me:
 - [x] Binary `AndroidManifest.xml` decoding
 - [x] Compiled XML resource decoding (supported AXML structures)
 - [x] Extracted file list and text/XML preview
+- [x] Advanced workspace with search, type filters and sorting
+- [x] Multi-select, copy/cut/paste, rename, delete and create operations
+- [x] Import/export, bookmarks, recent files and file properties
+- [x] Basic UTF-8 text editor with find/replace, undo/redo and save
+- [ ] Syntax-highlighted editor, line numbers, XML-aware editing and large-file streaming
 - [ ] Full `resources.arsc` parsing and symbolic resource resolution
 - [ ] DEX disassembly to Smali
-- [ ] XML, Smali, JSON, text and resource editor
+- [ ] Smali assembly
 - [ ] Resource replacement and manifest editing
 - [ ] APK rebuild pipeline
 - [ ] APK alignment, signing and signature verification

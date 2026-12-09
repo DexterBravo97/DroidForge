@@ -101,6 +101,7 @@ private fun DroidForgeApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showDecoder by remember { mutableStateOf(false) }
+    var showWorkspace by remember { mutableStateOf(false) }
     var isDecoding by remember { mutableStateOf(false) }
     var decodeResult by remember { mutableStateOf<ApkDecodeResult?>(null) }
     var decodeError by remember { mutableStateOf<String?>(null) }
@@ -131,13 +132,20 @@ private fun DroidForgeApp() {
         apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
     }
 
-    if (showDecoder) {
+    if (showWorkspace && decodeResult != null) {
+        WorkspaceScreen(
+            root = decodeResult!!.outputDirectory,
+            projectName = decodeResult!!.metadata.appName,
+            onBack = { showWorkspace = false }
+        )
+    } else if (showDecoder) {
         ApkDecoderScreen(
             isDecoding = isDecoding,
             result = decodeResult,
             error = decodeError,
             onBack = { showDecoder = false },
-            onSelectAnother = selectApk
+            onSelectAnother = selectApk,
+            onOpenWorkspace = { showWorkspace = true }
         )
     } else {
         DroidForgeHome(onSelectApk = selectApk)
@@ -193,7 +201,7 @@ private fun DroidForgeHome(onSelectApk: () -> Unit) {
 
             Text("WORKSPACE", color = ForgeMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             FeatureCard(Icons.Filled.Archive, "APK Decoder", "Decode manifest and XML resources", "Ready", onClick = onSelectApk)
-            FeatureCard(Icons.Filled.Code, "Code & Resource Editor", "Inspect and modify XML, Smali and resource files", "Planned")
+            FeatureCard(Icons.Filled.Code, "Code & Resource Editor", "Browse, filter and edit extracted text/XML files", "Stage 3")
             FeatureCard(Icons.Filled.Construction, "APK Builder", "Rebuild and prepare modified APKs", "Planned")
             FeatureCard(Icons.Filled.Security, "APK Signer", "Sign and verify your output APK", "Planned")
 
@@ -220,7 +228,7 @@ private fun DroidForgeHome(onSelectApk: () -> Unit) {
 
             Divider(color = Color(0xFF2A382F))
             Text(
-                "DroidForge 0.2.0 · Built by Sheheran Nazar",
+                "DroidForge 0.3.0 · Built by Sheheran Nazar",
                 modifier = Modifier.fillMaxWidth(),
                 color = ForgeMuted,
                 fontSize = 11.sp,
@@ -264,7 +272,8 @@ private fun ApkDecoderScreen(
     result: ApkDecodeResult?,
     error: String?,
     onBack: () -> Unit,
-    onSelectAnother: () -> Unit
+    onSelectAnother: () -> Unit,
+    onOpenWorkspace: () -> Unit
 ) {
     var previewFile by remember { mutableStateOf<File?>(null) }
     Surface(modifier = Modifier.fillMaxSize(), color = ForgeBackground) {
@@ -327,6 +336,15 @@ private fun ApkDecoderScreen(
                         MetadataLine("Extracted size", formatBytes(result.extractedBytes))
                         Text("Workspace: ${result.outputDirectory.absolutePath}", color = ForgeMuted, fontSize = 10.sp)
                     }
+                }
+
+                Button(
+                    onClick = onOpenWorkspace,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForgeGreen, contentColor = Color(0xFF062012))
+                ) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                    Text("  Open Advanced File Workspace", fontWeight = FontWeight.Bold)
                 }
 
                 if (result.warnings.isNotEmpty()) {
