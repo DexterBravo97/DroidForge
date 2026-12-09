@@ -6,6 +6,7 @@ on:
     paths:
       - 'DroidForge.zip'
       - '.github/workflows/extract-and-build.yml'
+      - '.github/workflows/extract-and-build-sdk-fixed.yml'
 
 permissions:
   contents: read
@@ -14,7 +15,10 @@ jobs:
   extract-and-build:
     name: Extract and build DroidForge
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout repository
@@ -28,6 +32,7 @@ jobs:
             echo "DroidForge.zip was not found in the repository root."
             exit 1
           }
+          rm -rf extracted
           mkdir -p extracted
           unzip -oq DroidForge.zip -d extracted
           echo "ZIP extraction completed."
@@ -36,12 +41,16 @@ jobs:
       - name: Locate Android project
         shell: bash
         run: |
-          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "settings.gradle.kts was not found in the extracted ZIP."
+            echo "Gradle settings file was not found in the extracted ZIP."
             exit 1
           fi
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "Android app module build file was not found in $PROJECT_DIR/app."
+            exit 1
+          fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
 
@@ -51,13 +60,35 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Configure Android SDK tools
+        shell: bash
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-          yes | sdkmanager --licenses
+          if [ ! -d "$ANDROID_HOME/cmdline-tools" ]; then
+            echo "Android command-line tools were not found at $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager executable was not found."
+            exit 1
+          fi
+
+          echo "Using sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK licences and install required packages
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -65,15 +96,27 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build and test DroidForge
+        shell: bash
         run: |
           cd "$PROJECT_DIR"
           gradle --version
-          gradle clean testDebugUnitTest assembleDebug --no-daemon
+          gradle clean testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Verify generated APK
+        shell: bash
+        run: |
+          APK_PATH="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK_PATH" ]; then
+            echo "Build finished but no debug APK was found."
+            exit 1
+          fi
+          echo "APK generated successfully: $APK_PATH"
+          ls -lh "$APK_PATH"
 
       - name: Upload DroidForge APK
         uses: actions/upload-artifact@v4
         with:
           name: DroidForge-debug-apk
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
