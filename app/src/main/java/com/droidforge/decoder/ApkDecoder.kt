@@ -1,0 +1,267 @@
+package com.droidforge.decoder
+
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+
+data class ApkMetadata(
+    val appName: String,
+    val packageName: String,
+    val versionName: String,
+    val versionCode: String,
+    val minSdk: Int?,
+    val targetSdk: Int?,
+    val permissions: List<String>,
+    val activities: List<String>
+)
+
+data class DecodedFile(
+    val relativePath: String,
+    val sizeBytes: Long
+)
+
+data class ApkDecodeResult(
+    val sourceName: String,
+    val outputDirectory: File,
+    val metadata: ApkMetadata,
+    val files: List<DecodedFile>,
+    val totalFileCount: Int,
+    val decodedXmlCount: Int,
+    val warnings: List<String>,
+    val extractedBytes: Long
+)
+
+/** Extracts an APK locally and converts compiled Android XML files to readable XML. */
+class ApkDecoder(private val context: Context) {
+    companion object {
+        private const val MAX_ENTRIES = 30_000
+        private const val MAX_ENTRY_BYTES = 256L * 1024L * 1024L
+        private const val MAX_XML_BYTES = 32L * 1024L * 1024L
+        private const val MAX_TOTAL_BYTES = 1024L * 1024L * 1024L
+        private const val BUFFER_SIZE = 32 * 1024
+    }
+
+    fun decode(apkUri: Uri): ApkDecodeResult {
+        val sourceName = queryDisplayName(apkUri) ?: "selected.apk"
+        val temporaryApk = File(context.cacheDir, "droidforge-${System.nanoTime()}.apk")
+        var createdWorkspace: File? = null
+        try {
+            context.contentResolver.openInputStream(apkUri)?.use { input ->
+                FileOutputStream(temporaryApk).use { output -> input.copyTo(output, BUFFER_SIZE) }
+            } ?: error("Could not open the selected APK.")
+
+            require(temporaryApk.length() > 0L) { "The selected APK is empty." }
+            val metadata = readMetadata(temporaryApk)
+            val baseName = sourceName.substringBeforeLast('.', sourceName)
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('.', '_', '-')
+                .ifBlank { "decoded-apk" }
+            val workspaceRoot = File(context.filesDir, "decoded-apks").apply { mkdirs() }
+            val outputDirectory = File(workspaceRoot, "$baseName-${System.currentTimeMillis()}")
+            check(outputDirectory.mkdirs()) { "Could not create the decoded workspace." }
+            createdWorkspace = outputDirectory
+
+            val originalDirectory = File(outputDirectory, ".droidforge-original")
+            val warnings = mutableListOf<String>()
+            val seenEntries = mutableSetOf<String>()
+                    var entryCount = 0
+            var decodedXmlCount = 0
+            var extractedBytes = 0L
+            var manifestFound = false
+
+            ZipFile(temporaryApk).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    entryCount++
+                    require(entryCount <= MAX_ENTRIES) { "APK contains too many entries (limit: $MAX_ENTRIES)." }
+                    val relativePath = validateEntryName(entry)
+                    if (relativePath.isEmpty()) continue
+                    require(seenEntries.add(relativePath)) { "APK contains a duplicate entry: $relativePath" }
+
+                    val target = safeChild(outputDirectory, relativePath)
+                    if (entry.isDirectory) {
+                        target.mkdirs()
+                        continue
+                    }
+                    require(entry.size < 0L || entry.size <= MAX_ENTRY_BYTES) {
+                        "APK entry is too large to extract: $relativePath"
+                    }
+                    target.parentFile?.mkdirs()
+
+                    val isManifest = relativePath == "AndroidManifest.xml"
+                    val isResourceXml = relativePath.startsWith("res/") && relativePath.endsWith(".xml", ignoreCase = true)
+                    if (isManifest || isResourceXml) {
+                        require(entry.size < 0L || entry.size <= MAX_XML_BYTES) { "Compiled XML entry is too large: $relativePath" }
+                        val bytes = zip.getInputStream(entry).use { readEntry(it, entry.size, extractedBytes) }
+                        extractedBytes += bytes.size
+                        if (isManifest) {
+                            manifestFound = true
+                            val original = File(originalDirectory, "AndroidManifest.axml")
+                            original.parentFile?.mkdirs()
+                            original.writeBytes(bytes)
+                            val readable = BinaryXmlDecoder.decode(bytes)
+                            target.writeText(readable, Charsets.UTF_8)
+                            decodedXmlCount++
+                        } else {
+                            val original = File(originalDirectory, relativePath)
+                            original.parentFile?.mkdirs()
+                            original.writeBytes(bytes)
+                            try {
+                                target.writeText(BinaryXmlDecoder.decode(bytes), Charsets.UTF_8)
+                                decodedXmlCount++
+                            } catch (exception: Exception) {
+                                target.writeBytes(bytes)
+                                warnings += "Could not decode $relativePath; original binary XML was preserved."
+                            }
+                        }
+                    } else {
+                        val copied = zip.getInputStream(entry).use { copyEntry(it, target, entry.size, extractedBytes) }
+                        extractedBytes += copied
+                    }
+                    require(extractedBytes <= MAX_TOTAL_BYTES) {
+                        "APK expands beyond the 1 GB safety limit. Extraction stopped."
+                    }
+                }
+            }
+
+            require(manifestFound) { "This file does not contain an AndroidManifest.xml entry." }
+            val visibleFiles = outputDirectory.walkTopDown()
+                .filter { it.isFile && !it.relativeTo(outputDirectory).path.startsWith(".droidforge-original") }
+                .map { file -> DecodedFile(file.relativeTo(outputDirectory).invariantSeparatorsPath, file.length()) }
+                .sortedBy { it.relativePath.lowercase() }
+                .toList()
+
+            return ApkDecodeResult(
+                sourceName = sourceName,
+                outputDirectory = outputDirectory,
+                metadata = metadata,
+                files = visibleFiles.take(500),
+                totalFileCount = visibleFiles.size,
+                decodedXmlCount = decodedXmlCount,
+                warnings = warnings,
+                extractedBytes = extractedBytes
+            )
+        } catch (exception: Exception) {
+            createdWorkspace?.deleteRecursively()
+            throw exception
+        } finally {
+            temporaryApk.delete()
+        }
+    }
+
+    private fun readMetadata(apkFile: File): ApkMetadata {
+        val flags = PackageManager.GET_ACTIVITIES or PackageManager.GET_PERMISSIONS
+        @Suppress("DEPRECATION")
+        val info: PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        }
+        requireNotNull(info) { "Android could not read this APK. The file may be invalid or unsupported." }
+        val applicationInfo = info.applicationInfo
+        if (applicationInfo != null) {
+            applicationInfo.sourceDir = apkFile.absolutePath
+            applicationInfo.publicSourceDir = apkFile.absolutePath
+        }
+        val appName = applicationInfo?.let {
+            runCatching { context.packageManager.getApplicationLabel(it).toString() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: info.packageName ?: "Unknown application"
+
+        @Suppress("DEPRECATION")
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toString()
+        } else {
+            info.versionCode.toString()
+        }
+
+        return ApkMetadata(
+            appName = appName,
+            packageName = info.packageName ?: "Unknown",
+            versionName = info.versionName ?: "Not specified",
+            versionCode = versionCode,
+            minSdk = applicationInfo?.minSdkVersion,
+            targetSdk = applicationInfo?.targetSdkVersion,
+            permissions = info.requestedPermissions?.toList().orEmpty().sorted(),
+            activities = info.activities?.mapNotNull { it.name }?.sorted().orEmpty()
+        )
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }
+
+    private fun validateEntryName(entry: ZipEntry): String {
+        val name = entry.name.replace('\\', '/')
+        require(!name.startsWith('/') && !name.startsWith("../") && !name.contains("/../")) {
+            "Unsafe path found inside APK: ${entry.name}"
+        }
+        require(!name.split('/').any { it == ".." || it == "." }) {
+            "Unsafe path found inside APK: ${entry.name}"
+        }
+        return name.trimStart('/')
+    }
+
+    private fun safeChild(root: File, relativePath: String): File {
+        val rootPath = root.canonicalFile.path + File.separator
+        val child = File(root, relativePath).canonicalFile
+        require(child.path.startsWith(rootPath)) { "Unsafe output path: $relativePath" }
+        return child
+    }
+
+    private fun readEntry(input: java.io.InputStream, declaredSize: Long, alreadyExtracted: Long): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER_SIZE)
+        var entryBytes = 0L
+        input.buffered().use { stream ->
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                entryBytes += count
+                require(entryBytes <= MAX_XML_BYTES) { "Compiled XML entry exceeds the 32 MB safety limit." }
+                require(alreadyExtracted + entryBytes <= MAX_TOTAL_BYTES) { "APK expands beyond the 1 GB safety limit." }
+                output.write(buffer, 0, count)
+            }
+        }
+        if (declaredSize >= 0L) require(entryBytes == declaredSize) { "APK entry size did not match its ZIP header." }
+        return output.toByteArray()
+    }
+
+    private fun copyEntry(
+        input: java.io.InputStream,
+        target: File,
+        declaredSize: Long,
+        alreadyExtracted: Long
+    ): Long {
+        var entryBytes = 0L
+        BufferedInputStream(input).use { source ->
+            BufferedOutputStream(FileOutputStream(target)).use { output ->
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    entryBytes += count
+                    require(entryBytes <= MAX_ENTRY_BYTES) { "APK entry exceeds the 256 MB safety limit." }
+                    require(alreadyExtracted + entryBytes <= MAX_TOTAL_BYTES) { "APK expands beyond the 1 GB safety limit." }
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+        if (declaredSize >= 0L) require(entryBytes == declaredSize) { "APK entry size did not match its ZIP header." }
+        return entryBytes
+    }
+}
