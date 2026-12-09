@@ -1,0 +1,84 @@
+name: Import DroidForge Stage 3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-stage3:
+    name: Import Advanced Workspace and Editor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Verify Stage 3 archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f DroidForge-Stage3.zip || {
+            echo "DroidForge-Stage3.zip is missing from the repository root."
+            exit 1
+          }
+          mkdir -p /tmp/droidforge-stage3
+          unzip -q DroidForge-Stage3.zip -d /tmp/droidforge-stage3
+
+          SETTINGS_FILE=$(find /tmp/droidforge-stage3 -type f -name settings.gradle.kts -print -quit)
+          test -n "$SETTINGS_FILE" || {
+            echo "settings.gradle.kts not found in the archive."
+            exit 1
+          }
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/WorkspaceScreen.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/MainActivity.kt"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Replace Android source files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf app gradle
+          cp -a "$PROJECT_DIR/app" ./app
+          if [ -d "$PROJECT_DIR/gradle" ]; then
+            cp -a "$PROJECT_DIR/gradle" ./gradle
+          fi
+
+          cp "$PROJECT_DIR/build.gradle.kts" .
+          cp "$PROJECT_DIR/settings.gradle.kts" .
+          cp "$PROJECT_DIR/gradle.properties" .
+          cp "$PROJECT_DIR/README.md" .
+          cp "$PROJECT_DIR/LICENSE" .
+          cp "$PROJECT_DIR/.gitignore" .
+          cp "$PROJECT_DIR/STAGE3-NOTES.md" .
+
+          # Deliberately preserve .github/workflows in the existing repository.
+          rm -f DroidForge-Stage3.zip
+
+      - name: Commit Stage 3 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A -- \
+            app gradle build.gradle.kts settings.gradle.kts gradle.properties \
+            README.md LICENSE .gitignore STAGE3-NOTES.md DroidForge-Stage3.zip
+
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Add DroidForge Stage 3 advanced workspace and editor"
+            git push origin HEAD:main
+          fi
+          
