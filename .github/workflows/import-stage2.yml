@@ -1,3 +1,4 @@
+
 name: Import DroidForge Stage 2
 
 on:
@@ -8,6 +9,7 @@ permissions:
 
 jobs:
   import-stage2:
+    name: Import Stage 2 source files
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -16,10 +18,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: true
 
-      - name: Extract Stage 2 project ZIP
+      - name: Verify and extract Stage 2 ZIP
+        shell: bash
         run: |
-          test -f DroidForge-Stage2.zip
+          set -euo pipefail
+
+          if [ ! -f "DroidForge-Stage2.zip" ]; then
+            echo "ERROR: Stage 2 ZIP not found!"
+            exit 1
+          fi
+
           mkdir -p /tmp/droidforge-stage2
           unzip -q DroidForge-Stage2.zip -d /tmp/droidforge-stage2
 
@@ -27,41 +37,77 @@ jobs:
             -type f -name settings.gradle.kts -print -quit)
 
           if [ -z "$PROJECT_SETTINGS" ]; then
-            echo "settings.gradle.kts was not found in the ZIP."
+            echo "ERROR: Android project not found!"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$(dirname "$PROJECT_SETTINGS")" >> "$GITHUB_ENV"
+          PROJECT_DIR=$(dirname "$PROJECT_SETTINGS")
 
-      - name: Replace Android project files
+          for required in app build.gradle.kts settings.gradle.kts gradle.properties; do
+            if [ ! -e "$PROJECT_DIR/$required" ]; then
+              echo "Missing required file: $required"
+              exit 1
+            fi
+          done
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Copy Android project files
+        shell: bash
         run: |
-          mkdir -p .github/workflows
+          set -euo pipefail
 
           rm -rf app gradle
-          cp -a "$PROJECT_DIR/app" ./app
-          cp -a "$PROJECT_DIR/gradle" ./gradle
+          mkdir -p gradle
 
-          cp "$PROJECT_DIR/build.gradle.kts" ./build.gradle.kts
-          cp "$PROJECT_DIR/settings.gradle.kts" ./settings.gradle.kts
-          cp "$PROJECT_DIR/gradle.properties" ./gradle.properties
-          cp "$PROJECT_DIR/README.md" ./README.md
-          cp "$PROJECT_DIR/LICENSE" ./LICENSE
-          cp "$PROJECT_DIR/.gitignore" ./.gitignore
-          cp "$PROJECT_DIR/.github/workflows/android-build.yml" \
-            ./.github/workflows/android-build.yml
+          cp -a "$PROJECT_DIR/app" ./app
+          cp -a "$PROJECT_DIR/gradle/." ./gradle/
+
+          cp "$PROJECT_DIR/build.gradle.kts" .
+          cp "$PROJECT_DIR/settings.gradle.kts" .
+          cp "$PROJECT_DIR/gradle.properties" .
+
+          if [ -f "$PROJECT_DIR/README.md" ]; then
+            cp "$PROJECT_DIR/README.md" .
+          fi
+
+          if [ -f "$PROJECT_DIR/LICENSE" ]; then
+            cp "$PROJECT_DIR/LICENSE" .
+          fi
+
+          if [ -f "$PROJECT_DIR/.gitignore" ]; then
+            cp "$PROJECT_DIR/.gitignore" .
+          fi
+
+          # Preserve existing GitHub workflows.
+          # Do not copy .github from the ZIP.
 
           rm -f DroidForge-Stage2.zip
 
-      - name: Commit Stage 2 source to main
+      - name: Commit Stage 2 source files
+        shell: bash
         run: |
+          set -euo pipefail
+
           git config user.name "github-actions[bot]"
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A
+          # Stage project files only.
+          # Never stage or modify GitHub workflow files.
+          git add -A -- \
+            app \
+            gradle \
+            build.gradle.kts \
+            settings.gradle.kts \
+            gradle.properties \
+            README.md \
+            LICENSE \
+            .gitignore \
+            DroidForge-Stage2.zip
 
           if git diff --cached --quiet; then
-            echo "No project changes to commit."
+            echo "No changes to commit."
           else
             git commit -m "Implement Stage 2 APK decoder"
             git push origin HEAD:main
