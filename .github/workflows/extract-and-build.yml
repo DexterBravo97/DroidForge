@@ -1,4 +1,3 @@
-
 name: DroidForge Extract and Build
 
 on:
@@ -13,56 +12,68 @@ permissions:
 
 jobs:
   extract-and-build:
+    name: Extract and build DroidForge
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Extract DroidForge ZIP
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
+          test -f DroidForge.zip || {
+            echo "DroidForge.zip was not found in the repository root."
+            exit 1
+          }
           mkdir -p extracted
-          unzip -q DroidForge.zip -d extracted
-          echo "ZIP extraction completed!"
-          find extracted -maxdepth 3 -type f | head -100
+          unzip -oq DroidForge.zip -d extracted
+          echo "ZIP extraction completed."
+          find extracted -maxdepth 4 -type f | sort | head -100
 
-      - name: Find Android Project
+      - name: Locate Android project
+        shell: bash
         run: |
-          WRAPPER=$(find extracted -type f -name gradlew | head -1)
-
-          if [ -z "$WRAPPER" ]; then
-            echo "Gradle wrapper not found!"
+          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "settings.gradle.kts was not found in the extracted ZIP."
             exit 1
           fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found at: $PROJECT_DIR"
 
-          PROJECT_DIR=$(dirname "$WRAPPER")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Found project: $PROJECT_DIR"
-
-      - name: Setup Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
 
-      - name: Build DroidForge
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build and test DroidForge
         run: |
           cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew clean assembleDebug
+          gradle --version
+          gradle clean testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload DroidForge APK
         uses: actions/upload-artifact@v4
         with:
-          name: DroidForge-Android-APK
+          name: DroidForge-debug-apk
           path: extracted/**/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
