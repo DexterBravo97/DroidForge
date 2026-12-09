@@ -1,0 +1,97 @@
+name: Import DroidForge Stage 4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-stage4:
+    name: Import Stage 4 editor source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Verify and extract Stage 4 ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="DroidForge-Stage4.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: $ZIP_FILE is missing from the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-stage4
+          unzip -q "$ZIP_FILE" -d /tmp/droidforge-stage4
+
+          PROJECT_SETTINGS=$(find /tmp/droidforge-stage4 \
+            -type f -name settings.gradle.kts -print -quit)
+
+          if [ -z "$PROJECT_SETTINGS" ]; then
+            echo "ERROR: settings.gradle.kts was not found in the ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_SETTINGS")
+          for required in app build.gradle.kts settings.gradle.kts gradle.properties; do
+            if [ ! -e "$PROJECT_DIR/$required" ]; then
+              echo "ERROR: Missing required project item: $required"
+              exit 1
+            fi
+          done
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Copy Stage 4 project files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf app gradle
+          mkdir -p gradle
+
+          cp -a "$PROJECT_DIR/app" ./app
+          if [ -d "$PROJECT_DIR/gradle" ]; then
+            cp -a "$PROJECT_DIR/gradle/." ./gradle/
+          fi
+
+          cp "$PROJECT_DIR/build.gradle.kts" .
+          cp "$PROJECT_DIR/settings.gradle.kts" .
+          cp "$PROJECT_DIR/gradle.properties" .
+
+          for optional in README.md LICENSE .gitignore; do
+            if [ -f "$PROJECT_DIR/$optional" ]; then
+              cp "$PROJECT_DIR/$optional" .
+            fi
+          done
+
+          # Preserve all existing repository workflows and settings.
+          # The Android build workflow in the ZIP is not copied over .github.
+          rm -f DroidForge-Stage4.zip
+
+      - name: Commit Stage 4 source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A -- app gradle build.gradle.kts settings.gradle.kts gradle.properties README.md LICENSE .gitignore DroidForge-Stage4.zip
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Implement Stage 4 professional code editor"
+            git push origin HEAD:main
+          fi
+          
