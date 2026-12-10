@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +55,7 @@ private val EditorMuted = Color(0xFFB2C0B7)
 private const val MAX_EDITABLE_TEXT_BYTES = 12L * 1024L * 1024L
 
 /** Sora owns the text buffer and viewport renderer; Compose no longer re-renders the whole document per keystroke. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfessionalEditorScreen(
     initialFile: File,
@@ -209,7 +211,7 @@ fun ProfessionalEditorScreen(
                                 typefaceText = Typeface.MONOSPACE
                                 colorScheme.setColor(EditorColorScheme.WHOLE_BACKGROUND, android.graphics.Color.rgb(12, 18, 14))
                                 colorScheme.setColor(EditorColorScheme.TEXT_NORMAL, android.graphics.Color.rgb(224, 237, 228))
-                                subscribeAlways<ContentChangeEvent> { isDirty = true }
+                                subscribeAlways(ContentChangeEvent::class.java) { _ -> isDirty = true }
                                 editor = this
                             }
                         },
