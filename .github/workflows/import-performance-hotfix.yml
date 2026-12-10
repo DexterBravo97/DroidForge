@@ -1,0 +1,88 @@
+name: Import DroidForge v0.4.1 Kotlin Hotfix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-hotfix:
+    name: Import corrected Kotlin source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip rsync
+
+      - name: Extract and locate project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-Performance-v0.4.1-hotfix.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE is missing from the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-hotfix
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-hotfix
+
+          SETTINGS_FILE="$(find /tmp/droidforge-hotfix -type f -name settings.gradle.kts -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Android project settings.gradle.kts not found."
+            find /tmp/droidforge-hotfix -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Verify Kotlin hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          EDITOR="$PROJECT_DIR/app/src/main/java/com/droidforge/ProfessionalEditorScreen.kt"
+          test -f "$EDITOR"
+          if grep -Fq "'\\\\n'" "$EDITOR"; then
+            echo "ERROR: Invalid escaped newline character literal remains."
+            exit 1
+          fi
+          echo "Kotlin editor source found."
+
+      - name: Copy project source and preserve workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-Performance-v0.4.1-hotfix.zip"
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
+          rm -f "$ARCHIVE"
+
+      - name: Commit hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Fix Kotlin newline character literals in editor"
+          git push origin HEAD:main
