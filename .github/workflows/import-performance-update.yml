@@ -1,4 +1,4 @@
-name: Import DroidForge Performance Update
+name: Import DroidForge v0.4.1 Performance Update
 
 on:
   workflow_dispatch:
@@ -7,10 +7,10 @@ permissions:
   contents: write
 
 jobs:
-  import-performance-update:
-    name: Import v0.4.1 performance source
+  import-performance:
+    name: Import performance source
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout main
@@ -22,7 +22,7 @@ jobs:
       - name: Install unzip
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip
+          sudo apt-get install -y unzip rsync
 
       - name: Extract performance update
         shell: bash
@@ -30,52 +30,56 @@ jobs:
           set -euo pipefail
 
           ARCHIVE="DroidForge-Performance-v0.4.1.zip"
-          test -f "$ARCHIVE" || {
+          if [ ! -f "$ARCHIVE" ]; then
             echo "ERROR: $ARCHIVE was not found in the repository root."
             exit 1
-          }
+          fi
 
           mkdir -p /tmp/droidforge-performance
           unzip -q "$ARCHIVE" -d /tmp/droidforge-performance
 
-          SETTINGS_FILE=$(find /tmp/droidforge-performance \\
-            -type f -name settings.gradle.kts -print -quit)
+          # Keep this find command on one line to avoid shell continuation errors.
+          SETTINGS_FILE="$(find /tmp/droidforge-performance -type f -name settings.gradle.kts -print -quit)"
 
-          test -n "$SETTINGS_FILE" || {
+          if [ -z "$SETTINGS_FILE" ]; then
             echo "ERROR: settings.gradle.kts was not found in the archive."
+            echo "Archive contents:"
+            find /tmp/droidforge-performance -maxdepth 4 -type f | head -200
             exit 1
-          }
+          fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          echo "Found Android project: $PROJECT_DIR"
 
-      - name: Replace Android source files
+      - name: Validate Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$PROJECT_DIR/app"
+          test -f "$PROJECT_DIR/build.gradle.kts"
+          test -f "$PROJECT_DIR/settings.gradle.kts"
+          test -f "$PROJECT_DIR/gradle.properties"
+          echo "Android project structure validated."
+
+      - name: Copy updated project files
         shell: bash
         run: |
           set -euo pipefail
 
-          rm -rf app gradle
-          cp -a "$PROJECT_DIR/app" ./app
-          cp -a "$PROJECT_DIR/gradle" ./gradle
+          # Copy the project source but preserve the repository's existing
+          # GitHub Actions workflows and repository metadata.
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
 
-          for file in \\
-            build.gradle.kts \\
-            settings.gradle.kts \\
-            gradle.properties \\
-            README.md \\
-            LICENSE \\
-            .gitignore \\
-            STAGE4.1-NOTES.md; do
-            if [ -f "$PROJECT_DIR/$file" ]; then
-              cp "$PROJECT_DIR/$file" "./$file"
-            fi
-          done
+          rm -f "DroidForge-Performance-v0.4.1.zip"
 
-          # Deliberately preserve the repository's existing .github workflows.
-          rm -f DroidForge-Performance-v0.4.1.zip
+          echo "Updated project files copied."
+          echo "Existing .github/workflows files were preserved."
 
-      - name: Commit source update
+      - name: Commit performance update
         shell: bash
         run: |
           set -euo pipefail
@@ -83,22 +87,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A -- \\
-            app \\
-            gradle \\
-            build.gradle.kts \\
-            settings.gradle.kts \\
-            gradle.properties \\
-            README.md \\
-            LICENSE \\
-            .gitignore \\
-            STAGE4.1-NOTES.md \\
-            DroidForge-Performance-v0.4.1.zip
+          git add -A
 
           if git diff --cached --quiet; then
-            echo "No source changes to commit."
-          else
-            git commit -m "Improve large APK performance and editor stability"
-            git push origin HEAD:main
+            echo "No changes to commit."
+            exit 0
           fi
+
+          git status --short
+          git commit -m "Apply DroidForge v0.4.1 performance update"
+          git push origin HEAD:main
           
