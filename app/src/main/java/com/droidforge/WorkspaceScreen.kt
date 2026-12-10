@@ -117,7 +117,7 @@ private val WorkspaceSurface = Color(0xFF1B241F)
 private val WorkspaceMuted = Color(0xFFB2C0B7)
 
 private enum class EntryFilter(val label: String) {
-    ALL("All"), TEXT("Text"), XML("XML"), SMALI("Smali"), IMAGES("Images"), ARCHIVES("Archives"), BINARY("Binary")
+    ALL("All"), TEXT("Text"), XML("XML"), SMALI("Smali"), DEX("DEX"), IMAGES("Images"), ARCHIVES("Archives"), BINARY("Binary")
 }
 
 private enum class EntrySort(val label: String) {
@@ -145,7 +145,8 @@ fun WorkspaceScreen(
     isHome: Boolean = false,
     onSelectApk: () -> Unit = {},
     onOpenApkFile: (File) -> Unit = {},
-    onOpenApkUri: (Uri) -> Unit = {}
+    onOpenApkUri: (Uri) -> Unit = {},
+    onOpenDexFile: (File, File) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -335,6 +336,7 @@ fun WorkspaceScreen(
                         EntryFilter.TEXT -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in textExtensions
                         EntryFilter.XML -> entry.isDirectory || entry.file.extension.equals("xml", true)
                         EntryFilter.SMALI -> entry.isDirectory || entry.file.extension.equals("smali", true)
+                        EntryFilter.DEX -> entry.isDirectory || entry.file.extension.equals("dex", true)
                         EntryFilter.IMAGES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in imageExtensions
                         EntryFilter.ARCHIVES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in archiveExtensions
                         EntryFilter.BINARY -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT).let {
@@ -670,6 +672,8 @@ fun WorkspaceScreen(
                                     showBookmarks = false; showRecent = false; query = ""; selected.clear()
                                 } else if (entry.file.extension.equals("apk", ignoreCase = true)) {
                                     onOpenApkFile(entry.file)
+                                } else if (entry.file.extension.equals("dex", ignoreCase = true)) {
+                                    onOpenDexFile(entry.file, currentDir)
                                 } else if (isEditableText(entry.file)) {
                                     editorTarget = entry.file
                                     addRecent(context, root, entry.file)
@@ -812,7 +816,7 @@ private fun WorkspaceFileRow(
 ) {
     val icon = when {
         entry.isDirectory -> Icons.Filled.Folder
-        entry.file.extension.equals("xml", true) || entry.file.extension in setOf("smali", "java", "kt", "json") -> Icons.Filled.Code
+        entry.file.extension.equals("xml", true) || entry.file.extension in setOf("smali", "java", "kt", "json", "dex") -> Icons.Filled.Code
         entry.file.extension.lowercase(Locale.ROOT) in imageExtensions -> Icons.Filled.Image
         entry.file.extension.lowercase(Locale.ROOT) in archiveExtensions -> Icons.Filled.Archive
         entry.file.extension.lowercase(Locale.ROOT) in textExtensions -> Icons.Filled.Description

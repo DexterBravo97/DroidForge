@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.droidforge.decoder.ApkDecodeResult
 import com.droidforge.decoder.ApkDecoder
 import com.droidforge.decoder.DecodedFile
+import com.droidforge.dex.DexEngineeringScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +109,7 @@ private fun DroidForgeApp() {
     var isDecoding by remember { mutableStateOf(false) }
     var decodeResult by remember { mutableStateOf<ApkDecodeResult?>(null) }
     var decodeError by remember { mutableStateOf<String?>(null) }
+    var dexRequest by remember { mutableStateOf<Pair<File, File>?>(null) }
 
     LaunchedEffect(Unit) {
         delay(1050)
@@ -158,6 +160,12 @@ private fun DroidForgeApp() {
     when {
         showSplash -> DroidForgeSplash()
 
+        dexRequest != null -> DexEngineeringScreen(
+            projectRoot = dexRequest!!.second,
+            initialDexFile = dexRequest!!.first,
+            onBack = { dexRequest = null }
+        )
+
         showWorkspace && decodeResult != null -> WorkspaceScreen(
             root = decodeResult!!.outputDirectory,
             projectName = decodeResult!!.metadata.appName,
@@ -168,7 +176,8 @@ private fun DroidForgeApp() {
             isHome = false,
             onSelectApk = selectApk,
             onOpenApkFile = openApkFile,
-            onOpenApkUri = ::decodeSelectedApk
+            onOpenApkUri = ::decodeSelectedApk,
+            onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot }
         )
 
         showDecoder -> ApkDecoderScreen(
@@ -191,7 +200,8 @@ private fun DroidForgeApp() {
             isHome = true,
             onSelectApk = selectApk,
             onOpenApkFile = openApkFile,
-            onOpenApkUri = ::decodeSelectedApk
+            onOpenApkUri = ::decodeSelectedApk,
+            onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot }
         )
     }
 }

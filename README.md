@@ -4,9 +4,9 @@
 
 > Independent project by Sheheran Nazar — Sri Lankan Android Developer.
 
-DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 5 opens directly into a project file manager, adds in-manager APK selection and a branded splash screen. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
+DroidForge is an offline-first Android APK engineering workspace built with Kotlin and Jetpack Compose. It opens directly into a project file manager, includes an integrated multi-tab code editor, decodes APK manifests and compiled XML, and now provides DEX disassembly to Smali plus Smali-to-DEX assembly.
 
-## Current functionality — v0.5.1 (workspace-first UI redesign)
+## Current functionality — v0.6.0 (DEX & Smali engineering)
 
 - Launch into the DroidForge project file manager after the branded splash screen.
 - Open APKs directly from the file manager using Android's document picker.
@@ -20,7 +20,7 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 - Preserve original binary XML files in the hidden `.droidforge-original/` workspace folder for future rebuild work.
 - Browse all extracted files in a dedicated workspace with folder navigation and breadcrumb paths.
 - Search file and folder names across the decoded project.
-- Filter by all files, text, XML, Smali, images, archives and binary files.
+- Filter by all files, text, XML, Smali, DEX, images, archives and binary files.
 - Sort entries by name, size or modified time.
 - Multi-select files and folders; copy, cut, paste, rename and delete within the private workspace.
 - Create folders and blank text files; import files from Android's document picker and export individual files.
@@ -33,13 +33,36 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 - Replace all, go to line, undo/redo, automatic indentation, duplicate line and line-comment toggling.
 - XML formatting using Android XML Pull Parser/Serializer; review formatting changes and use Undo when needed.
 - Per-tab save and unsaved-change confirmation; text-file limit set to 1 MB for stability.
+- Open a DEX Engineering workspace by selecting `.dex` files from the project file manager.
+- Discover multiple DEX files (`classes.dex`, `classes2.dex`, etc.) within a decoded project.
+- Inspect DEX header/version, file size, strings, types, fields, methods and class-definition counts.
+- Disassemble selected or all discovered DEX files into editable Smali source using Google's smali/baksmali engine.
+- Search generated Smali source by class/file path and open files in the existing multi-tab editor.
+- Assemble an edited Smali source directory into a new DEX file under `dex-output/`.
+- Keep original DEX files unchanged; generated Smali projects persist under `.droidforge-smali/` and rebuilt DEX outputs are stored separately.
+- Run DEX inspection, disassembly, assembly and Smali indexing on background IO dispatchers.
 - Keep processing on-device; the decoder and workspace do not upload APK contents.
 
 ### Current decoder boundaries
 
-This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. Syntax colouring and line-number rendering are disabled in large-file mode (over 128 KB) to reduce per-keystroke work. Editable files are limited to 1 MB because Compose text fields are not virtualised editors; larger text files remain available in the workspace but are not opened in the full editor yet. Undo snapshots are coalesced and capped to prevent unbounded memory growth. File reads, saves, workspace indexing, project totals, imports, exports, copy/paste and deletes run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
+This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted and can now be disassembled into Smali and reassembled into a new DEX file. The rebuilt DEX is not yet repackaged into the original APK. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. Syntax colouring and line-number rendering are disabled in large-file mode (over 128 KB) to reduce per-keystroke work. Editable files are limited to 1 MB because Compose text fields are not virtualised editors; larger text files remain available in the workspace but are not opened in the full editor yet. Undo snapshots are coalesced and capped to prevent unbounded memory growth. File reads, saves, workspace indexing, project totals, imports, exports, copy/paste and deletes run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
 
 The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected.
+
+## v0.6.0 DEX & Smali engineering update
+
+- Added Google-maintained smali/baksmali 3.0.10 libraries (BSD-3-Clause) for on-device DEX disassembly and Smali assembly.
+- Added a DEX filter and DEX Engineering screen opened by tapping `.dex` files in the project workspace.
+- Added multi-DEX discovery and sequential disassembly to reduce memory spikes on large projects.
+- Added DEX header validation and summary counts before disassembly.
+- Added Smali output browsing, filename/path search and direct opening in the existing editor.
+- Added Smali-to-DEX assembly into a separate `dex-output/` folder; original DEX files are never overwritten.
+- DEX processing uses a limited worker count and runs away from the UI thread.
+- The DEX engine applies safety limits for input DEX size, number of Smali source files and total Smali source bytes.
+
+### Current DEX engineering boundaries
+
+This milestone implements DEX ↔ Smali operations, not Java source decompilation. It does not yet provide Java-like decompilation, method/string cross-reference navigation, full control-flow graphs, APK repackaging, zip alignment or APK signing. The assembler output must be validated and then integrated into a later APK Builder stage. Some vendor-specific or malformed DEX files may be rejected by the parser. Test on APKs you own or are authorised to analyse.
 
 ## v0.5.1 workspace-first UI update
 
@@ -79,6 +102,7 @@ Have an idea for an Android application? Contact me:
 
 - Kotlin
 - Jetpack Compose / Material 3
+- Google smali/baksmali 3.0.10 for DEX ↔ Smali
 - Android SDK 35; minimum SDK 26
 - Android PackageManager for APK metadata
 - Built-in Kotlin AXML decoder for binary Android XML

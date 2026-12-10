@@ -12,8 +12,8 @@ android {
         applicationId = "com.droidforge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.1"
+        versionCode = 10
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,6 +59,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Google-maintained smali/baksmali DEX assembler and disassembler (BSD-3-Clause).
+    implementation("com.android.tools.smali:smali-baksmali:3.0.10")
+    implementation("com.android.tools.smali:smali:3.0.10")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
