@@ -1,5 +1,4 @@
-
-name: Extract DroidForge ZIP to Main
+name: Import DroidForge v0.6.1 Editor Fix and Clean Old Workflows
 
 on:
   workflow_dispatch:
@@ -7,65 +6,96 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: droidforge-editor-fix-and-workflow-cleanup
+  cancel-in-progress: false
+
 jobs:
-  extract-and-commit:
+  apply-editor-fix:
+    name: Fix editor compiler errors and remove obsolete import workflows
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-      - name: Checkout Main Branch
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: true
 
-      - name: Install Unzip
+      - name: Install archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip
+          sudo apt-get install -y unzip rsync
 
-      - name: Extract DroidForge ZIP
+      - name: Extract and validate source package
+        shell: bash
         run: |
-          mkdir -p /tmp/droidforge-extract
+          set -euo pipefail
+          ARCHIVE="DroidForge-Stage6.1-Editor-Fix.zip"
 
-          unzip -q DroidForge.zip \
-            -d /tmp/droidforge-extract
-
-          echo "ZIP extracted successfully"
-
-      - name: Find Android Project
-        run: |
-          PROJECT_FILE=$(find /tmp/droidforge-extract \
-            -type f -name settings.gradle.kts \
-            -print -quit)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "Android project not found!"
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          mkdir -p /tmp/droidforge-editor-fix
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-editor-fix
+          PROJECT_DIR="/tmp/droidforge-editor-fix/DroidForge"
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          test -f "$PROJECT_DIR/build.gradle.kts"
+          EDITOR="$PROJECT_DIR/app/src/main/java/com/droidforge/ProfessionalEditorScreen.kt"
+          test -f "$EDITOR"
 
-          echo "Project found: $PROJECT_DIR"
+          grep -q 'ExperimentalMaterial3Api' "$EDITOR"
+          grep -q '@OptIn(ExperimentalMaterial3Api::class)' "$EDITOR"
+          grep -Fq 'subscribeAlways(ContentChangeEvent::class.java) { _ -> isDirty = true }' "$EDITOR"
 
-      - name: Copy Project Files to Main
+          grep -q 'version "2.2.21"' "$PROJECT_DIR/build.gradle.kts"
+          echo "Editor fix and Kotlin 2.2.21 toolchain verified."
+
+      - name: Apply source update and preserve GitHub workflows
+        shell: bash
         run: |
-          rsync -av \
+          set -euo pipefail
+          PROJECT_DIR="/tmp/droidforge-editor-fix/DroidForge"
+
+          rsync -a \
             --exclude='.git/' \
             --exclude='.github/' \
             "$PROJECT_DIR/" ./
 
-      - name: Commit Extracted Files
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f "DroidForge-Stage6.1-Editor-Fix.zip"
+          echo "Updated app source. Existing workflows were preserved during source copy."
 
+      - name: Remove obsolete stage-import workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORKFLOW_DIR=".github/workflows"
+          CURRENT="import-stage6.1-editor-fix-and-cleanup.yml"
+
+          if [ -d "$WORKFLOW_DIR" ]; then
+            find "$WORKFLOW_DIR" -maxdepth 1 -type f \
+              \( -name 'import-stage*.yml' -o -name 'import-performance*.yml' \) \
+              ! -name "$CURRENT" \
+              -print -delete
+          fi
+
+          echo "Preserved extract-and-build.yml, extract-to-main.yml, other non-import workflows, and this current workflow."
+
+      - name: Commit source fix and workflow cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
 
           if git diff --cached --quiet; then
-            echo "No new changes to commit"
-          else
-            git commit -m "Extract DroidForge Android project"
-            git push origin HEAD:main
+            echo "No changes to commit."
+            exit 0
           fi
+
+          git commit -m "Fix Sora editor event subscription and clean obsolete import workflows"
+          git push origin HEAD:main
