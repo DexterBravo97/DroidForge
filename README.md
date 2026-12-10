@@ -6,7 +6,7 @@
 
 DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 5 opens directly into a project file manager, adds in-manager APK selection and a branded splash screen. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
 
-## Current functionality — v0.5.0 (workspace-first UI redesign)
+## Current functionality — v0.5.1 (workspace-first UI redesign)
 
 - Launch into the DroidForge project file manager after the branded splash screen.
 - Open APKs directly from the file manager using Android's document picker.
@@ -41,7 +41,7 @@ This is an incremental decoder and workspace, not yet a full Apktool replacement
 
 The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected.
 
-## v0.5.0 workspace-first UI update
+## v0.5.1 workspace-first UI update
 
 - Replaced the feature-card landing page with a file-manager-first startup experience.
 - Kept the branded DroidForge splash identity and dark/neon-green theme.
@@ -139,3 +139,18 @@ Use DroidForge only with APKs you own or are authorised to inspect and modify. R
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+
+## Stage 5.1 — Device Storage Browser
+
+- Adds a separate Android Storage Access Framework (SAF) browser alongside the private DroidForge project workspace.
+- Users choose a folder or storage volume using Android's system folder picker; DroidForge persists the granted folder permission when supported by the provider.
+- Browse child folders, search the current folder, filter by APK/text/XML/Smali/images/archives, sort by name/size/modified date, and inspect file details.
+- Tapping an APK in the device browser opens it directly in the existing decoder. Other files can be imported into the private workspace.
+- External storage is browsed through user-granted SAF locations; Android-protected locations such as parts of `Android/data` and `Android/obb` may be unavailable. This is not unrestricted filesystem access.
+- The private APK workspace remains separate in app-private storage.
+- Empty-workspace messaging is improved and status notices auto-dismiss.
+
+### Stage 5.1 verification
+
+Source package prepared. Run the GitHub Actions Android build and test folder grants, navigation, APK opening, imports, and revoked-permission recovery on a physical device. A successful build/device test is not claimed until confirmed.

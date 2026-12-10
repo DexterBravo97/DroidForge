@@ -1,6 +1,7 @@
 package com.droidforge
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -106,6 +107,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -142,10 +144,32 @@ fun WorkspaceScreen(
     onBack: () -> Unit,
     isHome: Boolean = false,
     onSelectApk: () -> Unit = {},
-    onOpenApkFile: (File) -> Unit = {}
+    onOpenApkFile: (File) -> Unit = {},
+    onOpenApkUri: (Uri) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val storagePreferences = remember(context) {
+        context.getSharedPreferences("droidforge_storage", Context.MODE_PRIVATE)
+    }
+    var persistedTreeUri by remember(context) {
+        mutableStateOf(storagePreferences.getString("device_tree_uri", null))
+    }
+    var showDeviceStorage by remember { mutableStateOf(false) }
+    val deviceTreePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            persistedTreeUri = uri.toString()
+            storagePreferences.edit().putString("device_tree_uri", uri.toString()).apply()
+            showDeviceStorage = true
+        }
+    }
+    fun browseDeviceStorage() {
+        if (persistedTreeUri != null) showDeviceStorage = true else deviceTreePicker.launch(null)
+    }
     var currentDir by remember(root.absolutePath) { mutableStateOf(root) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(EntryFilter.ALL) }
@@ -163,6 +187,11 @@ fun WorkspaceScreen(
     var infoTarget by remember { mutableStateOf<File?>(null) }
     var editorTarget by remember { mutableStateOf<File?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(statusMessage) {
+        val message = statusMessage ?: return@LaunchedEffect
+        delay(3500)
+        if (statusMessage == message) statusMessage = null
+    }
     var showBookmarks by remember { mutableStateOf(false) }
     var showRecent by remember { mutableStateOf(false) }
     var bookmarks by remember(root.absolutePath) {
@@ -213,6 +242,37 @@ fun WorkspaceScreen(
                 }
             }
         }
+    }
+
+    if (showDeviceStorage && persistedTreeUri != null) {
+        DeviceStorageScreen(
+            treeUri = Uri.parse(persistedTreeUri!!),
+            onBack = { showDeviceStorage = false },
+            onChangeLocation = { deviceTreePicker.launch(null) },
+            onOpenApk = onOpenApkUri,
+            onImportFile = { sourceUri, displayName ->
+                val destinationDirectory = currentDir
+                scope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val destination = uniqueDestination(destinationDirectory, safeFileName(displayName))
+                            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                                FileOutputStream(destination).use { output -> input.copyTo(output, 64 * 1024) }
+                            } ?: error("Could not read selected file")
+                            destination
+                        }
+                    }
+                    result.onSuccess {
+                        refreshToken++
+                        statusMessage = "Imported ${it.name} into workspace"
+                    }.onFailure {
+                        statusMessage = "Import failed: ${it.message}"
+                    }
+                    showDeviceStorage = false
+                }
+            }
+        )
+        return
     }
 
     BackHandler(enabled = editorTarget == null && (!isHome || currentDir != root || showBookmarks || showRecent)) {
@@ -416,6 +476,9 @@ fun WorkspaceScreen(
                     IconButton(onClick = onSelectApk) {
                         Icon(Icons.Filled.Archive, contentDescription = "Open APK", tint = WorkspaceGreen)
                     }
+                    IconButton(onClick = { browseDeviceStorage() }) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = "Browse device storage", tint = WorkspaceGreen)
+                    }
                     IconButton(onClick = { toggleBookmark(currentDir) }) {
                         Icon(if (currentDir.absolutePath in bookmarks) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                             contentDescription = "Bookmark folder", tint = WorkspaceGreen)
@@ -473,6 +536,14 @@ fun WorkspaceScreen(
                                 Spacer(Modifier.width(5.dp))
                                 Text("Import file", fontSize = 12.sp)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = { browseDeviceStorage() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(if (persistedTreeUri == null) "Browse device storage" else "Continue browsing device storage")
                         }
                     }
                 }
@@ -568,8 +639,18 @@ fun WorkspaceScreen(
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = WorkspaceMuted, modifier = Modifier.size(42.dp))
-                        Text("No matching files", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Try another filter or search term.", color = WorkspaceMuted, fontSize = 12.sp)
+                        Text(
+                            if (isHome && query.isBlank() && filter == EntryFilter.ALL) "No APK projects yet" else "No matching files",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (isHome && query.isBlank() && filter == EntryFilter.ALL)
+                                "Open an APK, import a file, or browse device storage to get started."
+                            else "Try another filter or search term.",
+                            color = WorkspaceMuted,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             } else {

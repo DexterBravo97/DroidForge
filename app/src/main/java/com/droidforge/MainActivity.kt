@@ -167,7 +167,8 @@ private fun DroidForgeApp() {
             },
             isHome = false,
             onSelectApk = selectApk,
-            onOpenApkFile = openApkFile
+            onOpenApkFile = openApkFile,
+            onOpenApkUri = ::decodeSelectedApk
         )
 
         showDecoder -> ApkDecoderScreen(
@@ -189,7 +190,8 @@ private fun DroidForgeApp() {
             onBack = { /* The file manager is the app's home screen. */ },
             isHome = true,
             onSelectApk = selectApk,
-            onOpenApkFile = openApkFile
+            onOpenApkFile = openApkFile,
+            onOpenApkUri = ::decodeSelectedApk
         )
     }
 }
