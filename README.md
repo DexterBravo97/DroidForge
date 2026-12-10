@@ -4,10 +4,14 @@
 
 > Independent project by Sheheran Nazar — Sri Lankan Android Developer.
 
-DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
+DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 5 opens directly into a project file manager, adds in-manager APK selection and a branded splash screen. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
 
-## Current functionality — v0.4.1 (performance and large-project stability update)
+## Current functionality — v0.5.0 (workspace-first UI redesign)
 
+- Launch into the DroidForge project file manager after the branded splash screen.
+- Open APKs directly from the file manager using Android's document picker.
+- Import APKs and other files into the project library; tapping an imported `.apk` starts decoding.
+- Browse previously decoded APK projects from the startup project library.
 - Select an APK using Android's document picker.
 - Read package metadata through Android's package parser (application label, package name, version, SDK levels, permissions and activities).
 - Safely extract APK ZIP entries into an app-private workspace.
@@ -36,6 +40,17 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. Syntax colouring and line-number rendering are disabled in large-file mode (over 128 KB) to reduce per-keystroke work. Editable files are limited to 1 MB because Compose text fields are not virtualised editors; larger text files remain available in the workspace but are not opened in the full editor yet. Undo snapshots are coalesced and capped to prevent unbounded memory growth. File reads, saves, workspace indexing, project totals, imports, exports, copy/paste and deletes run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
 
 The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected.
+
+## v0.5.0 workspace-first UI update
+
+- Replaced the feature-card landing page with a file-manager-first startup experience.
+- Kept the branded DroidForge splash identity and dark/neon-green theme.
+- Added an always-available Open APK action in the file manager.
+- Added a prominent Open APK and Import File action panel on the project-library home screen.
+- APK files imported into the library can be tapped to start decoding.
+- The startup library points to the existing `filesDir/decoded-apks` directory, so previously decoded projects remain visible.
+- Home-screen statistics count only immediate project-library entries to avoid recursively scanning large decoded projects during startup.
+- Added safe display-name handling for locally imported `file://` APKs.
 
 ## v0.4.1 performance and stability update
 

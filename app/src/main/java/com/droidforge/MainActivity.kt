@@ -3,13 +3,12 @@ package com.droidforge
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
@@ -49,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +64,7 @@ import com.droidforge.decoder.ApkDecodeResult
 import com.droidforge.decoder.ApkDecoder
 import com.droidforge.decoder.DecodedFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -100,168 +98,127 @@ class MainActivity : ComponentActivity() {
 private fun DroidForgeApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val homeRoot = remember(context) {
+        File(context.filesDir, "decoded-apks").apply { mkdirs() }
+    }
+
+    var showSplash by remember { mutableStateOf(true) }
     var showDecoder by remember { mutableStateOf(false) }
     var showWorkspace by remember { mutableStateOf(false) }
     var isDecoding by remember { mutableStateOf(false) }
     var decodeResult by remember { mutableStateOf<ApkDecodeResult?>(null) }
     var decodeError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(Unit) {
+        delay(1050)
+        showSplash = false
+    }
+
+    fun decodeSelectedApk(uri: Uri) {
+        showDecoder = true
+        showWorkspace = false
+        isDecoding = true
+        decodeResult = null
+        decodeError = null
+        scope.launch {
+            try {
+                decodeResult = withContext(Dispatchers.IO) {
+                    ApkDecoder(context.applicationContext).decode(uri)
+                }
+            } catch (exception: Exception) {
+                decodeError = exception.message ?: "APK decoding failed."
+            } finally {
+                isDecoding = false
+            }
+        }
+    }
+
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) {
-            showDecoder = true
-            isDecoding = true
-            decodeResult = null
-            decodeError = null
-            scope.launch {
-                try {
-                    decodeResult = withContext(Dispatchers.IO) {
-                        ApkDecoder(context.applicationContext).decode(uri)
-                    }
-                } catch (exception: Exception) {
-                    decodeError = exception.message ?: "APK decoding failed."
-                } finally {
-                    isDecoding = false
-                }
-            }
-        }
+        if (uri != null) decodeSelectedApk(uri)
     }
 
     val selectApk = {
-        apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
+        apkPicker.launch(
+            arrayOf(
+                "application/vnd.android.package-archive",
+                "application/octet-stream",
+                "application/zip"
+            )
+        )
     }
 
-    if (showWorkspace && decodeResult != null) {
-        WorkspaceScreen(
+    val openApkFile: (File) -> Unit = { file ->
+        if (file.isFile && file.extension.equals("apk", ignoreCase = true)) {
+            decodeSelectedApk(Uri.fromFile(file))
+        }
+    }
+
+    when {
+        showSplash -> DroidForgeSplash()
+
+        showWorkspace && decodeResult != null -> WorkspaceScreen(
             root = decodeResult!!.outputDirectory,
             projectName = decodeResult!!.metadata.appName,
-            onBack = { showWorkspace = false }
+            onBack = {
+                showWorkspace = false
+                decodeResult = null
+            },
+            isHome = false,
+            onSelectApk = selectApk,
+            onOpenApkFile = openApkFile
         )
-    } else if (showDecoder) {
-        ApkDecoderScreen(
+
+        showDecoder -> ApkDecoderScreen(
             isDecoding = isDecoding,
             result = decodeResult,
             error = decodeError,
-            onBack = { showDecoder = false },
+            onBack = {
+                showDecoder = false
+                decodeResult = null
+                decodeError = null
+            },
             onSelectAnother = selectApk,
-            onOpenWorkspace = { showWorkspace = true }
+            onOpenWorkspace = { showWorkspace = true; showDecoder = false }
         )
-    } else {
-        DroidForgeHome(onSelectApk = selectApk)
+
+        else -> WorkspaceScreen(
+            root = homeRoot,
+            projectName = "Project library",
+            onBack = { /* The file manager is the app's home screen. */ },
+            isHome = true,
+            onSelectApk = selectApk,
+            onOpenApkFile = openApkFile
+        )
     }
 }
 
 @Composable
-private fun DroidForgeHome(onSelectApk: () -> Unit) {
-    val context = LocalContext.current
+private fun DroidForgeSplash() {
     Surface(modifier = Modifier.fillMaxSize(), color = ForgeBackground) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier.fillMaxSize().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .background(ForgeGreen.copy(alpha = 0.13f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Android, contentDescription = null, tint = ForgeGreen, modifier = Modifier.size(32.dp))
-                }
-                Column(modifier = Modifier.padding(start = 13.dp)) {
-                    Text("DroidForge", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("ANDROID ENGINEERING TOOLKIT", fontSize = 10.sp, color = ForgeMuted, letterSpacing = 1.5.sp)
-                }
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .background(ForgeGreen.copy(alpha = 0.14f), RoundedCornerShape(30.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Android, contentDescription = "DroidForge", tint = ForgeGreen, modifier = Modifier.size(66.dp))
             }
-
-            Card(colors = CardDefaults.cardColors(containerColor = ForgeSurface), shape = RoundedCornerShape(22.dp)) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("DECODE. EDIT. REBUILD.", color = ForgeGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                    Text("Your Android APK workspace", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Select an APK to decode its manifest and compiled XML resources into a private workspace on this device.",
-                        color = ForgeMuted,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp
-                    )
-                    Button(
-                        onClick = onSelectApk,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForgeGreen, contentColor = Color(0xFF062012))
-                    ) {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = null)
-                        Text("  Select APK file", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Text("WORKSPACE", color = ForgeMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-            FeatureCard(Icons.Filled.Archive, "APK Decoder", "Decode manifest and XML resources", "Ready", onClick = onSelectApk)
-            FeatureCard(Icons.Filled.Code, "Code & Resource Editor", "Multi-tab XML/Smali editor with syntax colours and search", "Ready")
-            FeatureCard(Icons.Filled.Construction, "APK Builder", "Rebuild and prepare modified APKs", "Planned")
-            FeatureCard(Icons.Filled.Security, "APK Signer", "Sign and verify your output APK", "Planned")
-
-            Card(colors = CardDefaults.cardColors(containerColor = ForgeSurface), shape = RoundedCornerShape(18.dp)) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Info, contentDescription = null, tint = ForgeGreen)
-                        Text("  About the developer", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                    Text("Sheheran Nazar", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Sri Lankan Android Developer", color = ForgeMuted, fontSize = 13.sp)
-                    Text("Have an idea for an Android app? Get in touch.", color = ForgeMuted, fontSize = 13.sp)
-                    OutlinedButton(
-                        onClick = { openLink(context, "https://www.facebook.com/share/1EP5SnaXpD/") },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Contact on Facebook") }
-                    Button(
-                        onClick = { openLink(context, "https://wa.me/94717071807") },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForgeGreen, contentColor = Color(0xFF062012))
-                    ) { Text("WhatsApp: +94 71 707 1807", fontWeight = FontWeight.Bold) }
-                }
-            }
-
-            Divider(color = Color(0xFF2A382F))
-            Text(
-                "DroidForge 0.4.1 · Built by Sheheran Nazar",
-                modifier = Modifier.fillMaxWidth(),
-                color = ForgeMuted,
-                fontSize = 11.sp,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-@Composable
-private fun FeatureCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    status: String,
-    onClick: (() -> Unit)? = null
-) {
-    Card(
-        modifier = if (onClick != null) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = ForgeSurface),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = ForgeGreen, modifier = Modifier.size(27.dp))
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 13.dp)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(description, color = ForgeMuted, fontSize = 12.sp)
-            }
-            Text(status, color = ForgeGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(24.dp))
+            Text("DroidForge", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+            Text("ANDROID ENGINEERING TOOLKIT", color = ForgeMuted, fontSize = 11.sp, letterSpacing = 2.2.sp)
+            Spacer(Modifier.height(18.dp))
+            Text("DECODE. EDIT. REBUILD.", color = ForgeGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+            Spacer(Modifier.height(34.dp))
+            CircularProgressIndicator(color = ForgeGreen, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(15.dp))
+            Text("Preparing your workspace", color = ForgeMuted, fontSize = 12.sp)
         }
     }
 }

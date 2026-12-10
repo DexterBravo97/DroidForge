@@ -216,9 +216,12 @@ class ApkDecoder(private val context: Context) {
     }
 
     private fun queryDisplayName(uri: Uri): String? {
-        return context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
+        if (uri.scheme == "file") return uri.lastPathSegment?.substringAfterLast('/')
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
     }
 
     private fun validateEntryName(entry: ZipEntry): String {

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -138,7 +139,10 @@ private val archiveExtensions = setOf("zip", "apk", "jar", "aar", "7z", "rar", "
 fun WorkspaceScreen(
     root: File,
     projectName: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isHome: Boolean = false,
+    onSelectApk: () -> Unit = {},
+    onOpenApkFile: (File) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -211,7 +215,7 @@ fun WorkspaceScreen(
         }
     }
 
-    BackHandler(enabled = editorTarget == null) {
+    BackHandler(enabled = editorTarget == null && (!isHome || currentDir != root || showBookmarks || showRecent)) {
         if (showBookmarks || showRecent) {
             showBookmarks = false
             showRecent = false
@@ -298,21 +302,28 @@ fun WorkspaceScreen(
     }
 
     // Project totals are also calculated off the main thread and cached between recompositions.
-    LaunchedEffect(root.absolutePath, refreshToken) {
+    LaunchedEffect(root.absolutePath, refreshToken, isHome) {
         val stats = runCatching { withContext(Dispatchers.IO) {
-            var count = 0
-            var bytes = 0L
-            root.walkTopDown().maxDepth(24)
-                .onEnter { directory ->
-                    directory == root || (!directory.name.startsWith(".droidforge-") && !directory.name.startsWith("."))
-                }
-                .forEach { file ->
-                if (file.isFile && !file.relativeTo(root).path.split(File.separator).any { it.startsWith(".droidforge-") }) {
-                    count++
-                    bytes += file.length()
-                }
+            if (isHome) {
+                // The home screen is a project library. Count only its immediate entries;
+                // do not recursively scan every decoded APK during application startup.
+                val projects = root.listFiles()?.count { it.name != ".nomedia" } ?: 0
+                projects to 0L
+            } else {
+                var count = 0
+                var bytes = 0L
+                root.walkTopDown().maxDepth(24)
+                    .onEnter { directory ->
+                        directory == root || (!directory.name.startsWith(".droidforge-") && !directory.name.startsWith("."))
+                    }
+                    .forEach { file ->
+                        if (file.isFile && !file.relativeTo(root).path.split(File.separator).any { it.startsWith(".droidforge-") }) {
+                            count++
+                            bytes += file.length()
+                        }
+                    }
+                count to bytes
             }
-            count to bytes
         } }.getOrDefault(0 to 0L)
         projectFileCount = stats.first
         projectBytes = stats.second
@@ -383,21 +394,28 @@ fun WorkspaceScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Workspace", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text(projectName, color = WorkspaceMuted, fontSize = 11.sp, maxLines = 1)
+                        Text(if (isHome) "DroidForge" else projectName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Text(if (isHome) "FILE MANAGER  •  PROJECT LIBRARY" else "PROJECT WORKSPACE", color = WorkspaceMuted, fontSize = 9.sp, maxLines = 1, letterSpacing = 1.1.sp)
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        if (showBookmarks || showRecent) {
-                            showBookmarks = false; showRecent = false
-                        } else if (currentDir != root) {
-                            currentDir = currentDir.parentFile ?: root
-                            selected.clear()
-                        } else onBack()
-                    }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = WorkspaceGreen) }
+                    if (isHome) {
+                        Icon(Icons.Filled.Android, contentDescription = "DroidForge", tint = WorkspaceGreen, modifier = Modifier.padding(horizontal = 12.dp).size(27.dp))
+                    } else {
+                        IconButton(onClick = {
+                            if (showBookmarks || showRecent) {
+                                showBookmarks = false; showRecent = false
+                            } else if (currentDir != root) {
+                                currentDir = currentDir.parentFile ?: root
+                                selected.clear()
+                            } else onBack()
+                        }) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = WorkspaceGreen) }
+                    }
                 },
                 actions = {
+                    IconButton(onClick = onSelectApk) {
+                        Icon(Icons.Filled.Archive, contentDescription = "Open APK", tint = WorkspaceGreen)
+                    }
                     IconButton(onClick = { toggleBookmark(currentDir) }) {
                         Icon(if (currentDir.absolutePath in bookmarks) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                             contentDescription = "Bookmark folder", tint = WorkspaceGreen)
@@ -423,6 +441,41 @@ fun WorkspaceScreen(
                     color = WorkspaceGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 2
                 )
                 Text("${allFiles.size} items", color = WorkspaceMuted, fontSize = 10.sp)
+            }
+
+            if (isHome) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1D2A22)),
+                    shape = RoundedCornerShape(17.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Android, contentDescription = null, tint = WorkspaceGreen, modifier = Modifier.size(22.dp))
+                            Text("  YOUR APK WORKSPACE", color = WorkspaceGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                        }
+                        Text("Browse projects. Open APKs. Edit files.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Choose an APK from your device or open one already imported into this workspace.", color = WorkspaceMuted, fontSize = 11.sp, lineHeight = 16.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onSelectApk,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = WorkspaceGreen, contentColor = Color(0xFF062012))
+                            ) {
+                                Icon(Icons.Filled.Archive, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Open APK", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Import file", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -534,6 +587,8 @@ fun WorkspaceScreen(
                                 if (entry.isDirectory) {
                                     currentDir = entry.file
                                     showBookmarks = false; showRecent = false; query = ""; selected.clear()
+                                } else if (entry.file.extension.equals("apk", ignoreCase = true)) {
+                                    onOpenApkFile(entry.file)
                                 } else if (isEditableText(entry.file)) {
                                     editorTarget = entry.file
                                     addRecent(context, root, entry.file)
@@ -549,7 +604,7 @@ fun WorkspaceScreen(
             }
 
             Text(
-                "$projectFileCount files in project  •  ${formatBytes(projectBytes)}${if (isLoadingFiles) "  •  Updating…" else ""}",
+                (if (isHome) "$projectFileCount items in project library" else "$projectFileCount files in project  •  ${formatBytes(projectBytes)}") + if (isLoadingFiles) "  •  Updating…" else "",
                 color = WorkspaceMuted, fontSize = 9.sp, modifier = Modifier.padding(bottom = 7.dp)
             )
         }
