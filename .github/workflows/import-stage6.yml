@@ -1,0 +1,94 @@
+name: Import DroidForge Stage 6 DEX Engineering
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-stage6:
+    name: Import DEX and Smali engineering
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip rsync
+
+      - name: Extract and locate Stage 6 project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARCHIVE="DroidForge-Stage6.zip"
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-stage6
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-stage6
+
+          SETTINGS_FILE="$(find /tmp/droidforge-stage6 -type f -name settings.gradle.kts -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts was not found in the Stage 6 archive."
+            find /tmp/droidforge-stage6 -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT_DIR"
+
+      - name: Validate Stage 6 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/dex/DexEngine.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/dex/DexEngineeringScreen.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/MainActivity.kt"
+          test -f "$PROJECT_DIR/THIRD_PARTY_NOTICES.md"
+          grep -q 'smali-baksmali:3.0.10' "$PROJECT_DIR/app/build.gradle.kts"
+          echo "Stage 6 source validation passed."
+
+      - name: Copy project files and preserve workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
+
+          rm -f "DroidForge-Stage6.zip"
+
+          echo "Stage 6 source copied. Existing GitHub workflows preserved."
+
+      - name: Commit Stage 6 source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Add DroidForge v0.6.0 DEX and Smali engineering"
+          git push origin HEAD:main
