@@ -362,7 +362,7 @@ fun ProfessionalEditorScreen(
                         if (activeDocument.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS) {
                             "Large-file mode • ${activeDocument.content.length} chars"
                         } else {
-                            "Ln ${activeDocument.content.substring(0, activeDocument.fieldValue.selection.start.coerceIn(0, activeDocument.content.length)).count { it == '\\n' } + 1}  Col ${columnForOffset(activeDocument.content, activeDocument.fieldValue.selection.start)}  •  ${activeDocument.content.count { it == '\\n' } + 1} lines"
+                            "Ln ${activeDocument.content.substring(0, activeDocument.fieldValue.selection.start.coerceIn(0, activeDocument.content.length)).count { it == '\n' } + 1}  Col ${columnForOffset(activeDocument.content, activeDocument.fieldValue.selection.start)}  •  ${activeDocument.content.count { it == '\n' } + 1} lines"
                         },
                         color = EditorMuted,
                         fontSize = 10.sp
