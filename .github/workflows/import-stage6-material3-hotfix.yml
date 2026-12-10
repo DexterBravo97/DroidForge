@@ -1,0 +1,74 @@
+name: Import DroidForge Stage 6 Material3 Hotfix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply-hotfix:
+    name: Fix Material3 experimental API opt-in
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install unzip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+
+      - name: Extract and validate hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ARCHIVE="DroidForge-Stage6-Material3-Hotfix.zip"
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-stage6-hotfix
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-stage6-hotfix
+
+          SOURCE="$(find /tmp/droidforge-stage6-hotfix -type f -path '*/app/src/main/java/com/droidforge/dex/DexEngineeringScreen.kt' -print -quit)"
+          if [ -z "$SOURCE" ]; then
+            echo "ERROR: DexEngineeringScreen.kt was not found in the archive."
+            exit 1
+          fi
+
+          grep -q 'import androidx.compose.material3.ExperimentalMaterial3Api' "$SOURCE"
+          grep -q '@OptIn(ExperimentalMaterial3Api::class)' "$SOURCE"
+
+          mkdir -p app/src/main/java/com/droidforge/dex
+          cp "$SOURCE" app/src/main/java/com/droidforge/dex/DexEngineeringScreen.kt
+
+          echo "Material3 opt-in fix applied and validated."
+
+      - name: Commit hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -f "DroidForge-Stage6-Material3-Hotfix.zip"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Fix Material3 experimental API opt-in in DEX screen"
+          git push origin HEAD:main
+          
