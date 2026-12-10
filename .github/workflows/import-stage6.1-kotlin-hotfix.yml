@@ -1,0 +1,86 @@
+name: Import DroidForge v0.6.1 Kotlin Toolchain Hotfix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: droidforge-kotlin-toolchain-hotfix
+  cancel-in-progress: false
+
+jobs:
+  import-hotfix:
+    name: Align Kotlin compiler with Sora Editor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip rsync
+
+      - name: Extract and validate hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-Stage6.1-Kotlin-Hotfix.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-kotlin-hotfix
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-kotlin-hotfix
+
+          PROJECT_DIR="/tmp/droidforge-kotlin-hotfix/DroidForge"
+          test -f "$PROJECT_DIR/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/DeviceFileManagerScreen.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/ProfessionalEditorScreen.kt"
+
+          grep -q 'org.jetbrains.kotlin.android") version "2.2.21"' "$PROJECT_DIR/build.gradle.kts"
+          grep -q 'org.jetbrains.kotlin.plugin.compose") version "2.2.21"' "$PROJECT_DIR/build.gradle.kts"
+          grep -q 'io.github.rosemoe:editor:0.24.4' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -q 'versionName = "0.6.1"' "$PROJECT_DIR/app/build.gradle.kts"
+
+          echo "Kotlin 2.2.21 alignment and project files verified."
+
+      - name: Apply hotfix and preserve workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_DIR="/tmp/droidforge-kotlin-hotfix/DroidForge"
+
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
+
+          rm -f "DroidForge-Stage6.1-Kotlin-Hotfix.zip"
+          echo "Hotfix source copied. Existing GitHub workflows preserved."
+
+      - name: Commit Kotlin toolchain alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Fix Kotlin compiler metadata mismatch for Sora Editor"
+          git push origin HEAD:main
