@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -146,7 +147,8 @@ fun WorkspaceScreen(
     onSelectApk: () -> Unit = {},
     onOpenApkFile: (File) -> Unit = {},
     onOpenApkUri: (Uri) -> Unit = {},
-    onOpenDexFile: (File, File) -> Unit = { _, _ -> }
+    onOpenDexFile: (File, File) -> Unit = { _, _ -> },
+    onOpenApkEngineering: (File) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -477,6 +479,11 @@ fun WorkspaceScreen(
                 actions = {
                     IconButton(onClick = onSelectApk) {
                         Icon(Icons.Filled.Archive, contentDescription = "Open APK", tint = WorkspaceGreen)
+                    }
+                    if (!isHome) {
+                        IconButton(onClick = { onOpenApkEngineering(root) }) {
+                            Icon(Icons.Filled.Build, contentDescription = "APK Engineering", tint = WorkspaceGreen)
+                        }
                     }
                     IconButton(onClick = { browseDeviceStorage() }) {
                         Icon(Icons.Filled.FolderOpen, contentDescription = "Browse device storage", tint = WorkspaceGreen)

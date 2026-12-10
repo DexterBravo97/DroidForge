@@ -64,6 +64,7 @@ import com.droidforge.decoder.ApkDecodeResult
 import com.droidforge.decoder.ApkDecoder
 import com.droidforge.decoder.DecodedFile
 import com.droidforge.dex.DexEngineeringScreen
+import com.droidforge.apk.ApkEngineeringScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -113,6 +114,7 @@ private fun DroidForgeApp() {
     var decodeError by remember { mutableStateOf<String?>(null) }
     var dexRequest by remember { mutableStateOf<Pair<File, File>?>(null) }
     var editorRequest by remember { mutableStateOf<File?>(null) }
+    var engineeringRequest by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(Unit) {
         delay(1050)
@@ -179,6 +181,13 @@ private fun DroidForgeApp() {
             onSaved = { /* File is saved in place; refresh happens when the folder is revisited. */ }
         )
 
+        engineeringRequest != null -> ApkEngineeringScreen(
+            projectRoot = engineeringRequest!!,
+            projectName = engineeringRequest!!.name,
+            onBack = { engineeringRequest = null },
+            onOpenEditor = { file -> editorRequest = file }
+        )
+
         showInstalledApps -> InstalledAppsScreen(
             onBack = { showInstalledApps = false },
             onOpenApk = openApkFile
@@ -195,7 +204,8 @@ private fun DroidForgeApp() {
             onSelectApk = selectApk,
             onOpenApkFile = openApkFile,
             onOpenApkUri = ::decodeSelectedApk,
-            onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot }
+            onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot },
+            onOpenApkEngineering = { root -> engineeringRequest = root }
         )
 
         showDecoder -> ApkDecoderScreen(

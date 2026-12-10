@@ -12,8 +12,8 @@ android {
         applicationId = "com.droidforge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.6.1"
+        versionCode = 12
+        versionName = "0.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -66,6 +66,9 @@ dependencies {
     // Google-maintained smali/baksmali DEX assembler and disassembler (BSD-3-Clause).
     implementation("com.android.tools.smali:smali-baksmali:3.0.10")
     implementation("com.android.tools.smali:smali:3.0.10")
+
+    // Google Android APK signing and signature verification library (Apache-2.0).
+    implementation("com.android.tools.build:apksig:8.7.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

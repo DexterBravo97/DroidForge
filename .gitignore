@@ -9,3 +9,8 @@ local.properties
 .cxx/
 *.jks
 *.keystore
+
+*.p12
+*.pfx
+*.idsig
+/build-output/

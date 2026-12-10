@@ -127,6 +127,7 @@ Have an idea for an Android application? Contact me:
 - Jetpack Compose / Material 3
 - Sora Editor 0.24.4 for Android-native code editing (LGPL-2.1-or-later)
 - Google smali/baksmali 3.0.10 for DEX ↔ Smali
+- Google apksig 8.7.3 for APK signing and verification (Apache-2.0)
 - Android SDK 35; minimum SDK 26
 - Android PackageManager for APK metadata
 - Built-in Kotlin AXML decoder for binary Android XML
@@ -202,3 +203,29 @@ Apache License 2.0. See [LICENSE](LICENSE).
 ### Stage 5.1 verification
 
 Source package prepared. Run the GitHub Actions Android build and test folder grants, navigation, APK opening, imports, and revoked-permission recovery on a physical device. A successful build/device test is not claimed until confirmed.
+
+## v0.7.0 — Resource Workspace & APK Engineering (beta)
+
+- Added an APK Engineering screen accessible from the active decoded-project toolbar.
+- Added a resource inventory for files under `res/`, including folder category and file size.
+- Added a bounded `resources.arsc` table-header inspector that reports the declared package count and package IDs/names when the package chunks are readable. This is an inventory aid, not a full resource-name resolver or editor.
+- Added safe replacement for supported image and raw resource files. The first original version is backed up under `.droidforge-backups/resources/` and internal backup files are excluded from APK output.
+- Added an unsigned APK repackager. It excludes DroidForge working folders and old JAR signature files, restores original compiled AXML from `.droidforge-original/`, includes ordinary changed resource files, and replaces a DEX entry with the latest assembled output when a matching Smali source marker exists.
+- Added APK signing from an imported JKS or PKCS12 keystore using Google's Apache-2.0 `apksig` library. The signing operation enables v1/v2/v3 and disables v4 sidecar generation in this release. Keystore passwords are held only in screen state during the operation and are not written to preferences.
+- Added signature verification and display of verified schemes, signer subject, errors and warnings.
+- Added unit tests for APK repackaging, original binary XML restoration, DEX replacement, exclusion of internal/signature files, and basic `resources.arsc` package-header inspection.
+
+### v0.7.0 scope and important limitations
+
+- This is an APK repackaging and signing beta, not yet a complete AAPT2 rebuild pipeline.
+- Edited decoded XML source files are **not** compiled back into binary XML in v0.7.0. The builder deliberately restores the original compiled manifest and resource XML to avoid producing an invalid APK. The UI displays this warning.
+- `resources.arsc` is preserved unchanged. Resource-table editing, symbolic resource-ID resolution, AAPT2 resource compilation/linking, manifest re-encoding and full framework-resource support remain future work.
+- Resource replacement is limited to supported image/raw file types with a matching file extension. Replacing XML, nine-patch semantic data, adaptive icon XML or compiled resource-table values is not supported by this screen.
+- The builder uses the decoded workspace and `.droidforge-original` backups. If those original compiled XML backups are missing, the build stops rather than silently packaging readable source XML as compiled AXML.
+- DEX replacement uses the most recently modified assembled DEX output associated with a `.droidforge-source-dex` marker. Always inspect the build output and test the signed APK on a test device before distribution.
+- Signing with a new certificate changes the APK signing identity. An APK signed with a different key generally cannot update an installation signed with the original developer key.
+- APK signing and verification are performed locally. Imported keystore copies are stored in the app cache for the current session; keep the original keystore and passwords backed up securely.
+
+### v0.7.0 verification status
+
+Source-level implementation and unit tests are included. A successful Android Gradle build, runtime signing test, resource replacement test on a physical device, and install test have not yet been claimed. Run **DroidForge Android Build** in GitHub Actions, then test with an APK you own or are authorised to modify.
