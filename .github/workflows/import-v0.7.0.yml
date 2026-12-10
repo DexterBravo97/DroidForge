@@ -1,0 +1,96 @@
+name: Import DroidForge v0.7.0 Advanced APK Engineering
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: droidforge-v070-import
+  cancel-in-progress: false
+
+jobs:
+  import-v070:
+    name: Import v0.7.0 and clean obsolete import workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip rsync
+
+      - name: Extract and validate v0.7.0 project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-v0.7.0.zip"
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/droidforge-v070
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-v070
+          PROJECT_DIR="$(find /tmp/droidforge-v070 -type f -name settings.gradle.kts -print -quit | xargs -r dirname)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Android Studio project settings.gradle.kts not found in archive."
+            exit 1
+          fi
+
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/apk/ApkBuildEngine.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/apk/ApkEngineeringScreen.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/apk/ResourceEngineering.kt"
+          test -f "$PROJECT_DIR/app/src/test/java/com/droidforge/apk/ApkBuildEngineTest.kt"
+          grep -q 'versionName = "0.7.0"' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -q 'org.jetbrains.kotlin.android") version "2.2.21"' "$PROJECT_DIR/build.gradle.kts"
+          grep -q 'com.android.tools.build:apksig:8.7.3' "$PROJECT_DIR/app/build.gradle.kts"
+          echo "Validated project at $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Import source while preserving existing workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
+          rm -f DroidForge-v0.7.0.zip
+
+      - name: Remove obsolete stage and performance import workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d .github/workflows ]; then
+            find .github/workflows -maxdepth 1 -type f \
+              \( -name 'import-stage*.yml' \
+              -o -name 'import-performance*.yml' \
+              -o -name 'import-v0.4.1*.yml' \
+              -o -name 'import-v0.6.1*.yml' \) \
+              ! -name 'import-v0.7.0.yml' -delete
+          fi
+          echo "Kept android-build.yml, extract-and-build*.yml, extract-to-main.yml and import-v0.7.0.yml where present."
+
+      - name: Commit v0.7.0 source and workflow cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Release DroidForge v0.7.0 Advanced APK Engineering"
+          git push origin HEAD:main
+          
