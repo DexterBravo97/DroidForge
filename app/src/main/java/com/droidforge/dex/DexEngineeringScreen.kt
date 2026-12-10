@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +69,7 @@ private val DexBackground = Color(0xFF101512)
 private val DexSurface = Color(0xFF1B241F)
 private val DexMuted = Color(0xFFB2C0B7)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DexEngineeringScreen(
     projectRoot: File,
