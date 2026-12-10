@@ -41,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,12 +86,16 @@ import java.io.StringReader
 import java.io.StringWriter
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val EditorGreen = Color(0xFF69E59A)
 private val EditorBg = Color(0xFF101512)
 private val EditorSurface = Color(0xFF1B241F)
 private val EditorMuted = Color(0xFFB2C0B7)
-private const val EDITOR_MAX_BYTES = 5L * 1024L * 1024L
+private const val EDITOR_MAX_BYTES = 1024L * 1024L
+private const val SYNTAX_HIGHLIGHT_MAX_CHARS = 128 * 1024
 
 private class EditorDocument(val file: File, initialText: String) {
     var content by mutableStateOf(initialText)
@@ -97,6 +103,7 @@ private class EditorDocument(val file: File, initialText: String) {
     var fieldValue by mutableStateOf(TextFieldValue(initialText))
     val undo = mutableStateListOf<String>()
     val redo = mutableStateListOf<String>()
+    var lastUndoSnapshotAtMs: Long = 0L
     val isDirty: Boolean get() = content != savedContent
 }
 
@@ -108,10 +115,14 @@ fun ProfessionalEditorScreen(
     onClose: () -> Unit,
     onSaved: (File) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val documents = remember(root.absolutePath, initialFile.absolutePath) {
-        mutableStateListOf(EditorDocument(initialFile, readEditorFile(initialFile)))
+        mutableStateListOf<EditorDocument>()
     }
+    var isLoadingInitialFile by remember(root.absolutePath, initialFile.absolutePath) { mutableStateOf(true) }
     var activePath by remember(root.absolutePath, initialFile.absolutePath) { mutableStateOf(initialFile.absolutePath) }
+    var candidateFiles by remember(root.absolutePath) { mutableStateOf<List<File>>(emptyList()) }
+    var isLoadingCandidates by remember { mutableStateOf(false) }
     var showOpenDialog by remember { mutableStateOf(false) }
     var showFindPanel by remember { mutableStateOf(false) }
     var showReplace by remember { mutableStateOf(false) }
@@ -127,25 +138,47 @@ fun ProfessionalEditorScreen(
     var message by remember { mutableStateOf<String?>(null) }
 
     val activeDocument = documents.firstOrNull { it.file.absolutePath == activePath } ?: documents.lastOrNull()
-    val candidateFiles = remember(root.absolutePath) {
-        root.walkTopDown().maxDepth(20)
-            .filter { file ->
-                val relative = runCatching { file.relativeTo(root).invariantSeparatorsPath }.getOrDefault("")
-                file.isFile && isEditorFile(file) && file.length() <= EDITOR_MAX_BYTES &&
-                    relative.split('/').none { it.startsWith(".droidforge-") }
-            }
-            .take(1500).toList()
+
+    LaunchedEffect(root.absolutePath, initialFile.absolutePath) {
+        isLoadingInitialFile = true
+        val initialText = withContext(Dispatchers.IO) { readEditorFile(initialFile) }
+        documents.clear()
+        documents.add(EditorDocument(initialFile, initialText))
+        isLoadingInitialFile = false
     }
 
-    fun saveDocument(document: EditorDocument): Boolean {
+    LaunchedEffect(root.absolutePath, showOpenDialog) {
+        if (showOpenDialog) {
+            isLoadingCandidates = true
+            candidateFiles = runCatching { withContext(Dispatchers.IO) {
+                root.walkTopDown().maxDepth(20)
+                    .onEnter { directory ->
+                        directory == root || (!directory.name.startsWith(".droidforge-") && !directory.name.startsWith("."))
+                    }
+                    .filter { file ->
+                        val relative = runCatching { file.relativeTo(root).invariantSeparatorsPath }.getOrDefault("")
+                        file.isFile && isEditorFile(file) && file.length() <= EDITOR_MAX_BYTES &&
+                            relative.split('/').none { it.startsWith(".droidforge-") || it.startsWith(".") }
+                    }
+                    .take(1500)
+                    .toList()
+            } }.getOrDefault(emptyList())
+            isLoadingCandidates = false
+        }
+    }
+
+    suspend fun saveDocument(document: EditorDocument): Boolean {
+        val contentSnapshot = document.content
         return runCatching {
-            val temp = File(document.file.parentFile, document.file.name + ".droidforge-save")
-            temp.writeText(document.content, Charsets.UTF_8)
-            if (!temp.renameTo(document.file)) {
-                temp.copyTo(document.file, overwrite = true)
-                temp.delete()
+            withContext(Dispatchers.IO) {
+                val temp = File(document.file.parentFile, document.file.name + ".droidforge-save")
+                temp.writeText(contentSnapshot, Charsets.UTF_8)
+                if (!temp.renameTo(document.file)) {
+                    temp.copyTo(document.file, overwrite = true)
+                    temp.delete()
+                }
             }
-            document.savedContent = document.content
+            document.savedContent = contentSnapshot
             onSaved(document.file)
             true
         }.getOrElse {
@@ -153,7 +186,6 @@ fun ProfessionalEditorScreen(
             false
         }
     }
-
     fun closeDocument(document: EditorDocument) {
         documents.remove(document)
         if (documents.isEmpty()) {
@@ -182,13 +214,19 @@ fun ProfessionalEditorScreen(
         val existing = documents.firstOrNull { it.file.absolutePath == file.absolutePath }
         if (existing != null) {
             activePath = existing.file.absolutePath
+            showOpenDialog = false
         } else if (file.length() > EDITOR_MAX_BYTES) {
-            message = "Files larger than 5 MB are not supported by this editor yet"
+            message = "Files larger than 1 MB are not yet supported in editable mode."
         } else {
-            documents.add(EditorDocument(file, readEditorFile(file)))
-            activePath = file.absolutePath
+            showOpenDialog = false
+            message = "Opening ${file.name}…"
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { readEditorFile(file) }
+                documents.add(EditorDocument(file, text))
+                activePath = file.absolutePath
+                message = "Opened ${file.name}"
+            }
         }
-        showOpenDialog = false
     }
 
     BackHandler(enabled = true) { requestClose(activeDocument) }
@@ -217,7 +255,7 @@ fun ProfessionalEditorScreen(
                     IconButton(onClick = { activeDocument?.let { if (it.redo.isNotEmpty()) { it.undo.add(it.content); it.content = it.redo.removeAt(it.redo.lastIndex); it.fieldValue = TextFieldValue(it.content) } } }) {
                         Icon(Icons.Filled.Redo, contentDescription = "Redo", tint = if (activeDocument?.redo?.isNotEmpty() == true) EditorGreen else EditorMuted)
                     }
-                    IconButton(onClick = { activeDocument?.let { if (saveDocument(it)) message = "Saved ${it.file.name}" } }) {
+                    IconButton(onClick = { activeDocument?.let { document -> scope.launch { if (saveDocument(document)) message = "Saved ${document.file.name}" } } }) {
                         Icon(Icons.Filled.Save, contentDescription = "Save", tint = if (activeDocument?.isDirty == true) EditorGreen else EditorMuted)
                     }
                     IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Editor tools", tint = EditorGreen) }
@@ -226,11 +264,24 @@ fun ProfessionalEditorScreen(
                         DropdownMenuItem(text = { Text("Format XML") }, onClick = {
                             showMenu = false
                             activeDocument?.let { doc ->
-                                if (doc.file.extension.equals("xml", true)) {
-                                    runCatching { prettyPrintXml(doc.content) }
-                                        .onSuccess { formatted -> pushUndo(doc); doc.content = formatted; doc.fieldValue = TextFieldValue(formatted); message = "XML formatted" }
-                                        .onFailure { message = "XML formatting failed: ${it.message}" }
-                                } else message = "XML formatting is available for XML files only"
+                                if (!doc.file.extension.equals("xml", true)) {
+                                    message = "XML formatting is available for XML files only"
+                                } else if (doc.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS) {
+                                    message = "XML formatting is disabled for large files to keep editing responsive."
+                                } else {
+                                    val sourceSnapshot = doc.content
+                                    message = "Formatting XML…"
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.Default) { prettyPrintXml(sourceSnapshot) } }
+                                            .onSuccess { formatted ->
+                                                pushUndo(doc)
+                                                doc.content = formatted
+                                                doc.fieldValue = TextFieldValue(formatted)
+                                                message = "XML formatted"
+                                            }
+                                            .onFailure { message = "XML formatting failed: ${it.message}" }
+                                    }
+                                }
                             }
                         })
                         DropdownMenuItem(text = { Text("Duplicate current line") }, onClick = { showMenu = false; activeDocument?.let { duplicateCurrentLine(it) } })
@@ -294,12 +345,25 @@ fun ProfessionalEditorScreen(
                 }
             }
 
+            if (activeDocument == null && isLoadingInitialFile) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = EditorGreen)
+                        Text("Loading file safely…", color = EditorMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+
             if (activeDocument != null) {
                 CodeEditorSurface(document = activeDocument, onMessage = { message = it }, modifier = Modifier.weight(1f).fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(activeDocument.file.extension.uppercase(Locale.ROOT).ifBlank { "TEXT" } + " • UTF-8", color = EditorMuted, fontSize = 10.sp)
                     Text(
-                        "Ln ${activeDocument.content.substring(0, activeDocument.fieldValue.selection.start.coerceIn(0, activeDocument.content.length)).count { it == '\n' } + 1}  Col ${columnForOffset(activeDocument.content, activeDocument.fieldValue.selection.start)}  •  ${activeDocument.content.lines().size} lines",
+                        if (activeDocument.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS) {
+                            "Large-file mode • ${activeDocument.content.length} chars"
+                        } else {
+                            "Ln ${activeDocument.content.substring(0, activeDocument.fieldValue.selection.start.coerceIn(0, activeDocument.content.length)).count { it == '\\n' } + 1}  Col ${columnForOffset(activeDocument.content, activeDocument.fieldValue.selection.start)}  •  ${activeDocument.content.count { it == '\\n' } + 1} lines"
+                        },
                         color = EditorMuted,
                         fontSize = 10.sp
                     )
@@ -314,7 +378,12 @@ fun ProfessionalEditorScreen(
             onDismissRequest = { showOpenDialog = false },
             title = { Text("Open text file in workspace") },
             text = {
-                if (candidateFiles.isEmpty()) Text("No supported text files were found.")
+                if (isLoadingCandidates) {
+                    Column(Modifier.fillMaxWidth().height(180.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(color = EditorGreen)
+                        Text("Indexing workspace files…", color = EditorMuted, fontSize = 12.sp)
+                    }
+                } else if (candidateFiles.isEmpty()) Text("No supported text files were found.")
                 else LazyColumn(Modifier.height(360.dp)) {
                     items(candidateFiles, key = { it.absolutePath }) { file ->
                         TextButton(onClick = { openDocument(file) }, modifier = Modifier.fillMaxWidth()) {
@@ -360,8 +429,11 @@ fun ProfessionalEditorScreen(
             text = { Text("Save changes to ${pending?.file?.name ?: "this file"} before closing?") },
             confirmButton = {
                 TextButton(onClick = {
-                    if (pending != null && saveDocument(pending)) closeDocument(pending)
-                    showCloseDialog = false; pendingClosePath = null
+                    scope.launch {
+                        if (pending != null && saveDocument(pending)) closeDocument(pending)
+                        showCloseDialog = false
+                        pendingClosePath = null
+                    }
                 }) { Text("Save & close", color = EditorGreen) }
             },
             dismissButton = {
@@ -382,10 +454,13 @@ private fun CodeEditorSurface(document: EditorDocument, onMessage: (String) -> U
     val gutterState = rememberLazyListState()
     val density = LocalDensity.current
     val lineHeightPx = with(density) { 19.sp.toPx() }
-    val syntax = remember(document.file.extension.lowercase(Locale.ROOT)) { CodeSyntaxTransformation(document.file.extension) }
-    val lineCount = document.content.count { it == '\n' } + 1
+    val largeFileMode = document.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS
+    val syntax = remember(document.file.extension.lowercase(Locale.ROOT), largeFileMode) {
+        if (largeFileMode) VisualTransformation.None else CodeSyntaxTransformation(document.file.extension)
+    }
+    val lineCount = if (largeFileMode) 1 else document.content.count { it == '\n' } + 1
 
-    LaunchedEffect(verticalState.value, lineCount) {
+    LaunchedEffect(verticalState.value, lineCount, largeFileMode) {
         if (lineCount > 0) {
             val firstVisibleLine = (verticalState.value / lineHeightPx).toInt().coerceIn(0, lineCount - 1)
             gutterState.scrollToItem(firstVisibleLine)
@@ -394,14 +469,16 @@ private fun CodeEditorSurface(document: EditorDocument, onMessage: (String) -> U
 
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF0C120E)), shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.fillMaxSize().padding(top = 10.dp, bottom = 10.dp, end = 8.dp)) {
-            LazyColumn(
-                state = gutterState,
-                userScrollEnabled = false,
-                modifier = Modifier.width(42.dp).fillMaxHeight().padding(end = 7.dp),
-                horizontalAlignment = Alignment.End
-            ) {
-                items(lineCount) { index ->
-                    Text((index + 1).toString(), color = Color(0xFF607467), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 19.sp)
+            if (!largeFileMode) {
+                LazyColumn(
+                    state = gutterState,
+                    userScrollEnabled = false,
+                    modifier = Modifier.width(42.dp).fillMaxHeight().padding(end = 7.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    items(lineCount) { index ->
+                        Text((index + 1).toString(), color = Color(0xFF607467), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 19.sp)
+                    }
                 }
             }
             BasicTextField(
@@ -410,7 +487,7 @@ private fun CodeEditorSurface(document: EditorDocument, onMessage: (String) -> U
                     val autoIndented = applyAutoIndent(document.content, next, document.file.extension)
                     val finalValue = autoIndented ?: next
                     if (finalValue.text != document.content) {
-                        pushUndo(document)
+                        pushUndo(document, coalesce = true)
                         document.content = finalValue.text
                     }
                     document.fieldValue = finalValue
@@ -479,27 +556,39 @@ private class CodeSyntaxTransformation(private val extension: String) : VisualTr
     }
 }
 
-private fun readEditorFile(file: File): String = runCatching { file.readText(Charsets.UTF_8) }
-    .getOrElse { "Unable to read this file: ${it.message ?: "Unknown error"}" }
+private fun readEditorFile(file: File): String = runCatching {
+    require(file.isFile) { "Selected path is not a file." }
+    require(file.length() <= EDITOR_MAX_BYTES) { "File exceeds the 1 MB editable-file limit." }
+    file.inputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+}.getOrElse { "Unable to read this file: ${it.message ?: "Unknown error"}" }
 
 private fun isEditorFile(file: File): Boolean = file.extension.lowercase(Locale.ROOT) in setOf(
     "xml", "smali", "json", "txt", "properties", "yaml", "yml", "java", "kt", "kts", "js", "ts", "html", "htm", "css", "scss", "md", "gradle", "cfg", "ini", "pro", "csv", "sh", "toml", "xml"
 )
 
-private fun pushUndo(document: EditorDocument) {
+private fun pushUndo(document: EditorDocument, coalesce: Boolean = false) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    // Snapshotting the whole document for every key causes quadratic memory growth.
+    if (coalesce && now - document.lastUndoSnapshotAtMs < 750L) return
+
     document.undo.add(document.content)
-    if (document.undo.size > 150) document.undo.removeAt(0)
+    document.lastUndoSnapshotAtMs = now
+    while (document.undo.size > 8) document.undo.removeAt(0)
     document.redo.clear()
 }
 
 private fun currentRegex(pattern: String, regexEnabled: Boolean, matchCase: Boolean): Regex? {
-    if (pattern.isEmpty()) return null
+    if (pattern.isEmpty() || pattern.length > 256) return null
     return runCatching {
         Regex(if (regexEnabled) pattern else Regex.escape(pattern), if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE))
     }.getOrNull()
 }
 
 private fun findMatch(document: EditorDocument, pattern: String, regexEnabled: Boolean, matchCase: Boolean, previous: Boolean, messageSetter: (String) -> Unit) {
+    if (regexEnabled && document.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS) {
+        messageSetter("Regex search is disabled in large-file mode; use plain text search.")
+        return
+    }
     val regex = currentRegex(pattern, regexEnabled, matchCase)
     if (regex == null) {
         messageSetter(if (pattern.isEmpty()) "Enter text to find" else "Invalid regular expression")
@@ -520,6 +609,10 @@ private fun findMatch(document: EditorDocument, pattern: String, regexEnabled: B
 }
 
 private fun replaceAllMatches(document: EditorDocument, pattern: String, replacement: String, regexEnabled: Boolean, matchCase: Boolean, messageSetter: (String) -> Unit) {
+    if (regexEnabled && document.content.length > SYNTAX_HIGHLIGHT_MAX_CHARS) {
+        messageSetter("Regex replacement is disabled in large-file mode; use plain text replacement.")
+        return
+    }
     val regex = currentRegex(pattern, regexEnabled, matchCase)
     if (regex == null) {
         messageSetter(if (pattern.isEmpty()) "Enter text to replace" else "Invalid regular expression")

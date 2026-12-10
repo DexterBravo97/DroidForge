@@ -80,10 +80,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +104,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val WorkspaceGreen = Color(0xFF69E59A)
 private val WorkspaceBg = Color(0xFF101512)
@@ -136,6 +141,7 @@ fun WorkspaceScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var currentDir by remember(root.absolutePath) { mutableStateOf(root) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(EntryFilter.ALL) }
@@ -163,26 +169,45 @@ fun WorkspaceScreen(
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         val source = pendingExport
         if (uri != null && source != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output -> FileInputStream(source).use { it.copyTo(output) } }
-                    ?: error("Could not open export destination")
-            }.onSuccess { statusMessage = "Exported ${source.name}" }
-                .onFailure { statusMessage = "Export failed: ${it.message}" }
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            FileInputStream(source).use { it.copyTo(output, 64 * 1024) }
+                        } ?: error("Could not open export destination")
+                    }
+                }
+                statusMessage = result.fold(
+                    onSuccess = { "Exported ${source.name}" },
+                    onFailure = { "Export failed: ${it.message}" }
+                )
+            }
         }
         pendingExport = null
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                val displayName = queryDisplayName(context, uri) ?: "imported-file"
-                val safeName = safeFileName(displayName)
-                val destination = uniqueDestination(currentDir, safeName)
-                context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(destination).use { input.copyTo(it) } }
-                    ?: error("Could not read selected file")
-                refreshToken++
-                statusMessage = "Imported ${destination.name}"
-            }.onFailure { statusMessage = "Import failed: ${it.message}" }
+            val destinationDirectory = currentDir
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val displayName = queryDisplayName(context, uri) ?: "imported-file"
+                        val safeName = safeFileName(displayName)
+                        val destination = uniqueDestination(destinationDirectory, safeName)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(destination).use { output -> input.copyTo(output, 64 * 1024) }
+                        } ?: error("Could not read selected file")
+                        destination
+                    }
+                }
+                result.onSuccess {
+                    refreshToken++
+                    statusMessage = "Imported ${it.name}"
+                }.onFailure {
+                    statusMessage = "Import failed: ${it.message}"
+                }
+            }
         }
     }
 
@@ -196,37 +221,101 @@ fun WorkspaceScreen(
         } else onBack()
     }
 
-    val allFiles = remember(root.absolutePath, currentDir.absolutePath, query, filter, sort, refreshToken, showBookmarks, showRecent, bookmarks) {
-        val source = when {
-            showBookmarks -> bookmarks.mapNotNull { path -> File(path).takeIf { it.exists() && it.canonicalPath.startsWith(root.canonicalPath) } }
-            showRecent -> loadRecent(context, root).mapNotNull { path -> File(path).takeIf { it.exists() } }
-            query.isNotBlank() -> root.walkTopDown().maxDepth(20).filter { it.isFile || it.isDirectory }
-                .filter { !it.relativeTo(root).path.split(File.separator).any { part -> part.startsWith(".") } }
-                .toList()
-            else -> currentDir.listFiles()?.toList().orEmpty()
-        }
-        source.map { WorkspaceEntry(it, it.relativeTo(root).invariantSeparatorsPath) }
-            .filter { entry ->
-                val isInternal = entry.relativePath.split('/').any { it == ".droidforge-original" || it.startsWith(".droidforge-") }
-                val nameMatches = query.isBlank() || entry.file.name.contains(query, ignoreCase = true) || entry.relativePath.contains(query, ignoreCase = true)
-                val typeMatches = when (filter) {
-                    EntryFilter.ALL -> true
-                    EntryFilter.TEXT -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in textExtensions
-                    EntryFilter.XML -> entry.isDirectory || entry.file.extension.equals("xml", true)
-                    EntryFilter.SMALI -> entry.isDirectory || entry.file.extension.equals("smali", true)
-                    EntryFilter.IMAGES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in imageExtensions
-                    EntryFilter.ARCHIVES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in archiveExtensions
-                    EntryFilter.BINARY -> entry.isDirectory || (!entry.file.extension.lowercase(Locale.ROOT).let { it in textExtensions || it in imageExtensions || it in archiveExtensions })
-                }
-                !isInternal && nameMatches && typeMatches
+    var allFiles by remember(root.absolutePath) { mutableStateOf<List<WorkspaceEntry>>(emptyList()) }
+    var isLoadingFiles by remember { mutableStateOf(true) }
+    var projectFileCount by remember(root.absolutePath) { mutableStateOf(0) }
+    var projectBytes by remember(root.absolutePath) { mutableStateOf(0L) }
+
+    // File enumeration and sorting can be expensive for large APKs. Never run it on the UI thread.
+    LaunchedEffect(
+        root.absolutePath, currentDir.absolutePath, query, filter, sort, refreshToken,
+        showBookmarks, showRecent, bookmarks
+    ) {
+        isLoadingFiles = true
+        val bookmarkSnapshot = bookmarks.toSet()
+        val querySnapshot = query
+        val filterSnapshot = filter
+        val sortSnapshot = sort
+        val currentPath = currentDir.absolutePath
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+            val source: Sequence<File> = when {
+                showBookmarks -> bookmarkSnapshot.asSequence()
+                    .mapNotNull { path -> File(path).takeIf {
+                        it.exists() && runCatching { it.canonicalPath.startsWith(root.canonicalPath) }.getOrDefault(false)
+                    } }
+                showRecent -> loadRecent(context, root).asSequence()
+                    .mapNotNull { path -> File(path).takeIf { it.exists() } }
+                querySnapshot.isNotBlank() -> root.walkTopDown().maxDepth(20)
+                    .onEnter { directory ->
+                        directory == root || (!directory.name.startsWith(".droidforge-") && !directory.name.startsWith("."))
+                    }
+                    .filter { it.isFile || it.isDirectory }
+                    .filter { file ->
+                        file == root || file.relativeTo(root).path.split(File.separator)
+                            .none { part -> part.startsWith(".droidforge-") || (part.startsWith(".") && part != ".") }
+                    }
+                else -> File(currentPath).listFiles()?.asSequence() ?: emptySequence()
             }
-            .sortedWith(
-                when (sort) {
-                    EntrySort.NAME -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenBy { it.file.name.lowercase(Locale.ROOT) }
-                    EntrySort.SIZE -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenByDescending { it.size }
-                    EntrySort.MODIFIED -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenByDescending { it.file.lastModified() }
+
+            source.map { WorkspaceEntry(it, runCatching { it.relativeTo(root).invariantSeparatorsPath }.getOrDefault(it.name)) }
+                .filter { entry ->
+                    val isInternal = entry.relativePath.split('/').any {
+                        it == ".droidforge-original" || it.startsWith(".droidforge-")
+                    }
+                    val nameMatches = querySnapshot.isBlank() ||
+                        entry.file.name.contains(querySnapshot, ignoreCase = true) ||
+                        entry.relativePath.contains(querySnapshot, ignoreCase = true)
+                    val typeMatches = when (filterSnapshot) {
+                        EntryFilter.ALL -> true
+                        EntryFilter.TEXT -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in textExtensions
+                        EntryFilter.XML -> entry.isDirectory || entry.file.extension.equals("xml", true)
+                        EntryFilter.SMALI -> entry.isDirectory || entry.file.extension.equals("smali", true)
+                        EntryFilter.IMAGES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in imageExtensions
+                        EntryFilter.ARCHIVES -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT) in archiveExtensions
+                        EntryFilter.BINARY -> entry.isDirectory || entry.file.extension.lowercase(Locale.ROOT).let {
+                            it !in textExtensions && it !in imageExtensions && it !in archiveExtensions
+                        }
+                    }
+                    !isInternal && nameMatches && typeMatches
                 }
-            )
+                .sortedWith(
+                    when (sortSnapshot) {
+                        EntrySort.NAME -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenBy { it.file.name.lowercase(Locale.ROOT) }
+                        EntrySort.SIZE -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenByDescending { it.size }
+                        EntrySort.MODIFIED -> compareBy<WorkspaceEntry> { !it.isDirectory }.thenByDescending { it.file.lastModified() }
+                    }
+                )
+                .take(5000)
+                .toList()
+            }
+        }.getOrElse {
+            statusMessage = "Could not load workspace: ${it.message ?: "Unknown error"}"
+            emptyList()
+        }
+        allFiles = result
+        isLoadingFiles = false
+    }
+
+    // Project totals are also calculated off the main thread and cached between recompositions.
+    LaunchedEffect(root.absolutePath, refreshToken) {
+        val stats = runCatching { withContext(Dispatchers.IO) {
+            var count = 0
+            var bytes = 0L
+            root.walkTopDown().maxDepth(24)
+                .onEnter { directory ->
+                    directory == root || (!directory.name.startsWith(".droidforge-") && !directory.name.startsWith("."))
+                }
+                .forEach { file ->
+                if (file.isFile && !file.relativeTo(root).path.split(File.separator).any { it.startsWith(".droidforge-") }) {
+                    count++
+                    bytes += file.length()
+                }
+            }
+            count to bytes
+        } }.getOrDefault(0 to 0L)
+        projectFileCount = stats.first
+        projectBytes = stats.second
     }
 
     fun refresh() {
@@ -244,34 +333,48 @@ fun WorkspaceScreen(
 
     fun pasteClipboard() {
         if (clipboard.isEmpty()) return
-        var count = 0
-        clipboard.forEach { source ->
-            runCatching {
-                if (clipboardIsCut && source.parentFile?.canonicalPath == currentDir.canonicalPath) {
-                    count++ // A cut/paste back into the same folder is a no-op.
-                } else {
-                    val destination = uniqueDestination(currentDir, source.name)
-                    if (source.isDirectory && destination.canonicalPath.startsWith(source.canonicalPath + File.separator)) {
-                        error("Cannot paste a folder into itself")
-                    }
-                    if (clipboardIsCut) {
-                        if (!source.renameTo(destination)) {
-                            source.copyRecursively(destination, overwrite = false)
-                            source.deleteRecursively()
+        val sourceItems = clipboard.toList()
+        val cut = clipboardIsCut
+        val destinationDirectory = currentDir
+        statusMessage = "Copying ${sourceItems.size} item(s)…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                var count = 0
+                val errors = mutableListOf<String>()
+                sourceItems.forEach { source ->
+                    runCatching {
+                        if (cut && source.parentFile?.canonicalPath == destinationDirectory.canonicalPath) {
+                            count++
+                        } else {
+                            val destination = uniqueDestination(destinationDirectory, source.name)
+                            if (source.isDirectory && destination.canonicalPath.startsWith(source.canonicalPath + File.separator)) {
+                                error("Cannot paste a folder into itself")
+                            }
+                            if (cut) {
+                                if (!source.renameTo(destination)) {
+                                    source.copyRecursively(destination, overwrite = false)
+                                    source.deleteRecursively()
+                                }
+                            } else if (source.isDirectory) {
+                                source.copyRecursively(destination, overwrite = false)
+                            } else {
+                                source.copyTo(destination, overwrite = false)
+                            }
+                            count++
                         }
-                    } else if (source.isDirectory) {
-                        source.copyRecursively(destination, overwrite = false)
-                    } else {
-                        source.copyTo(destination, overwrite = false)
-                    }
-                    count++
+                    }.onFailure { errors += "Could not paste ${source.name}: ${it.message}" }
                 }
-            }.onFailure { statusMessage = "Could not paste ${source.name}: ${it.message}" }
+                count to errors
+            }
+            clipboard = emptyList()
+            clipboardIsCut = false
+            refresh()
+            statusMessage = if (result.second.isEmpty()) {
+                "Pasted ${result.first} item(s)"
+            } else {
+                "Pasted ${result.first}; ${result.second.size} failed: ${result.second.first()}"
+            }
         }
-        clipboard = emptyList()
-        clipboardIsCut = false
-        refresh()
-        statusMessage = "Pasted $count item(s)"
     }
 
     Scaffold(
@@ -401,7 +504,14 @@ fun WorkspaceScreen(
                 }
             }
 
-            if (allFiles.isEmpty()) {
+            if (isLoadingFiles && allFiles.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.CircularProgressIndicator(color = WorkspaceGreen)
+                        Text("Loading workspace…", color = WorkspaceMuted, fontSize = 12.sp)
+                    }
+                }
+            } else if (allFiles.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = WorkspaceMuted, modifier = Modifier.size(42.dp))
@@ -439,7 +549,7 @@ fun WorkspaceScreen(
             }
 
             Text(
-                "${root.walkTopDown().count { it.isFile }} files in project  •  ${formatBytes(root.walkTopDown().filter { it.isFile }.sumOf { it.length() })}",
+                "$projectFileCount files in project  •  ${formatBytes(projectBytes)}${if (isLoadingFiles) "  •  Updating…" else ""}",
                 color = WorkspaceMuted, fontSize = 9.sp, modifier = Modifier.padding(bottom = 7.dp)
             )
         }
@@ -503,11 +613,20 @@ fun WorkspaceScreen(
             text = { Text("This permanently removes the selected item(s) from this decoded workspace. Original APK files are not changed.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val failed = selected.map { File(it) }.filterNot { file ->
-                        file.canonicalPath.startsWith(root.canonicalPath + File.separator) && file.deleteRecursively()
+                    val targets = selected.toList().map(::File)
+                    deleteDialog = false
+                    statusMessage = "Deleting ${targets.size} item(s)…"
+                    scope.launch {
+                        val failed = withContext(Dispatchers.IO) {
+                            targets.filterNot { file ->
+                                runCatching {
+                                    file.canonicalPath.startsWith(root.canonicalPath + File.separator) && file.deleteRecursively()
+                                }.getOrDefault(false)
+                            }
+                        }
+                        statusMessage = if (failed.isEmpty()) "Deleted selected items" else "Could not delete ${failed.size} item(s)"
+                        refresh()
                     }
-                    statusMessage = if (failed.isEmpty()) "Deleted selected items" else "Could not delete ${failed.size} item(s)"
-                    deleteDialog = false; refresh()
                 }) { Text("Delete", color = Color(0xFFFF8A80)) }
             },
             dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancel") } },
@@ -744,7 +863,7 @@ private fun InfoLine(label: String, value: String) {
 }
 
 private fun isEditableText(file: File): Boolean =
-    file.isFile && file.extension.lowercase(Locale.ROOT) in textExtensions && file.length() <= 5L * 1024L * 1024L
+    file.isFile && file.extension.lowercase(Locale.ROOT) in textExtensions && file.length() <= 1024L * 1024L
 
 private fun safeFileName(value: String): String = value.replace('/', '_').replace('\\', '_').trim()
 

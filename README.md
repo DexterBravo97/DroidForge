@@ -6,7 +6,7 @@
 
 DroidForge is an offline-first Android APK inspection workspace built with Kotlin and Jetpack Compose. Stage 4 adds a multi-tab code editor with syntax colouring, line numbers, search, regular-expression replacement, XML formatting and per-tab save/recovery controls on top of the on-device APK decoder and workspace.
 
-## Current functionality — v0.4.0 (Stage 4 code editor)
+## Current functionality — v0.4.1 (performance and large-project stability update)
 
 - Select an APK using Android's document picker.
 - Read package metadata through Android's package parser (application label, package name, version, SDK levels, permissions and activities).
@@ -22,20 +22,33 @@ DroidForge is an offline-first Android APK inspection workspace built with Kotli
 - Create folders and blank text files; import files from Android's document picker and export individual files.
 - Bookmark folders/files and reopen recently edited files.
 - Inspect file properties including path, type, size, modified time and access flags.
-- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 5 MB per file).
+- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 1 MB per file in the current editor).
 - Multi-tab editor for supported text files, preserving unsaved document state while switching tabs.
 - Syntax colouring for XML, Smali, JSON and common programming/configuration text.
 - Line-number gutter, current line status, find next/previous, case matching and regular-expression search.
 - Replace all, go to line, undo/redo, automatic indentation, duplicate line and line-comment toggling.
 - XML formatting using Android XML Pull Parser/Serializer; review formatting changes and use Undo when needed.
-- Per-tab save and unsaved-change confirmation; text-file limit increased to 5 MB.
+- Per-tab save and unsaved-change confirmation; text-file limit set to 1 MB for stability.
 - Keep processing on-device; the decoder and workspace do not upload APK contents.
 
 ### Current decoder boundaries
 
-This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. It does not yet provide code completion, semantic diagnostics, symbol navigation, refactoring or structural XML tree editing. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. It limits individual files to 5 MB. APK rebuild, alignment and signing are not implemented yet.
+This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted but are not yet disassembled into Smali. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. Syntax colouring and line-number rendering are disabled in large-file mode (over 128 KB) to reduce per-keystroke work. Editable files are limited to 1 MB because Compose text fields are not virtualised editors; larger text files remain available in the workspace but are not opened in the full editor yet. Undo snapshots are coalesced and capped to prevent unbounded memory growth. File reads, saves, workspace indexing, project totals, imports, exports, copy/paste and deletes run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
 
-The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 32 MB per compiled XML entry, and 1 GB total expanded content. Unsafe ZIP paths are rejected.
+The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected.
+
+## v0.4.1 performance and stability update
+
+- Workspace directory listing, recursive search, project file totals and size calculation now run on `Dispatchers.IO`, not during Compose recomposition.
+- The workspace no longer recursively walks the full decoded project twice on every UI recomposition.
+- Editor initial-file loading, opening additional files, candidate-file indexing and saving run on background dispatchers.
+- Large-file editor mode disables regex syntax colouring, line-number generation and repeated full-document status calculations above 128 KB.
+- Editable text files are limited to 1 MB for the current Compose-based editor; larger files remain in the file manager and are not loaded into a single in-memory text field.
+- Undo snapshots are coalesced during typing and capped at eight snapshots per document to avoid storing a full document for every keystroke.
+- Import, export, copy/paste and recursive delete operations run off the UI thread.
+- XML entries larger than 8 MB are extracted unchanged instead of being decoded into large in-memory byte arrays. An oversized manifest is rejected with a clear safety message.
+
+These changes target the main-thread file-system scans, repeated text transformations and unbounded undo snapshots that can cause ANRs or memory pressure on large APK projects. They are optimisations, not a guarantee that every APK size/device combination is freeze-free; test on target devices and inspect Android vitals/logcat for remaining ANRs.
 
 ## Developer
 

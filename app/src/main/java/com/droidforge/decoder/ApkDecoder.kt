@@ -45,7 +45,7 @@ class ApkDecoder(private val context: Context) {
     companion object {
         private const val MAX_ENTRIES = 30_000
         private const val MAX_ENTRY_BYTES = 256L * 1024L * 1024L
-        private const val MAX_XML_BYTES = 32L * 1024L * 1024L
+        private const val MAX_XML_BYTES = 8L * 1024L * 1024L
         private const val MAX_TOTAL_BYTES = 1024L * 1024L * 1024L
         private const val BUFFER_SIZE = 32 * 1024
     }
@@ -73,7 +73,7 @@ class ApkDecoder(private val context: Context) {
             val originalDirectory = File(outputDirectory, ".droidforge-original")
             val warnings = mutableListOf<String>()
             val seenEntries = mutableSetOf<String>()
-                    var entryCount = 0
+            var entryCount = 0
             var decodedXmlCount = 0
             var extractedBytes = 0L
             var manifestFound = false
@@ -101,27 +101,35 @@ class ApkDecoder(private val context: Context) {
                     val isManifest = relativePath == "AndroidManifest.xml"
                     val isResourceXml = relativePath.startsWith("res/") && relativePath.endsWith(".xml", ignoreCase = true)
                     if (isManifest || isResourceXml) {
-                        require(entry.size < 0L || entry.size <= MAX_XML_BYTES) { "Compiled XML entry is too large: $relativePath" }
-                        val bytes = zip.getInputStream(entry).use { readEntry(it, entry.size, extractedBytes) }
-                        extractedBytes += bytes.size
-                        if (isManifest) {
-                            manifestFound = true
-                            val original = File(originalDirectory, "AndroidManifest.axml")
-                            original.parentFile?.mkdirs()
-                            original.writeBytes(bytes)
-                            val readable = BinaryXmlDecoder.decode(bytes)
-                            target.writeText(readable, Charsets.UTF_8)
-                            decodedXmlCount++
+                        if (entry.size >= 0L && entry.size > MAX_XML_BYTES) {
+                            require(!isManifest) { "AndroidManifest.xml exceeds the 8 MB decoding safety limit." }
+                            val copied = zip.getInputStream(entry).use {
+                                copyEntry(it, target, entry.size, extractedBytes)
+                            }
+                            extractedBytes += copied
+                            warnings += "Skipped XML decoding for $relativePath because it exceeds 8 MB; original file was extracted unchanged."
                         } else {
-                            val original = File(originalDirectory, relativePath)
-                            original.parentFile?.mkdirs()
-                            original.writeBytes(bytes)
-                            try {
-                                target.writeText(BinaryXmlDecoder.decode(bytes), Charsets.UTF_8)
+                            val bytes = zip.getInputStream(entry).use { readEntry(it, entry.size, extractedBytes) }
+                            extractedBytes += bytes.size
+                            if (isManifest) {
+                                manifestFound = true
+                                val original = File(originalDirectory, "AndroidManifest.axml")
+                                original.parentFile?.mkdirs()
+                                original.writeBytes(bytes)
+                                val readable = BinaryXmlDecoder.decode(bytes)
+                                target.writeText(readable, Charsets.UTF_8)
                                 decodedXmlCount++
-                            } catch (exception: Exception) {
-                                target.writeBytes(bytes)
-                                warnings += "Could not decode $relativePath; original binary XML was preserved."
+                            } else {
+                                val original = File(originalDirectory, relativePath)
+                                original.parentFile?.mkdirs()
+                                original.writeBytes(bytes)
+                                try {
+                                    target.writeText(BinaryXmlDecoder.decode(bytes), Charsets.UTF_8)
+                                    decodedXmlCount++
+                                } catch (exception: Exception) {
+                                    target.writeBytes(bytes)
+                                    warnings += "Could not decode $relativePath; original binary XML was preserved."
+                                }
                             }
                         }
                     } else {
@@ -135,18 +143,26 @@ class ApkDecoder(private val context: Context) {
             }
 
             require(manifestFound) { "This file does not contain an AndroidManifest.xml entry." }
-            val visibleFiles = outputDirectory.walkTopDown()
-                .filter { it.isFile && !it.relativeTo(outputDirectory).path.startsWith(".droidforge-original") }
-                .map { file -> DecodedFile(file.relativeTo(outputDirectory).invariantSeparatorsPath, file.length()) }
-                .sortedBy { it.relativePath.lowercase() }
-                .toList()
+            var visibleFileCount = 0
+            val filePreview = mutableListOf<DecodedFile>()
+            outputDirectory.walkTopDown().forEach { file ->
+                val relative = file.relativeTo(outputDirectory).invariantSeparatorsPath
+                if (file.isFile && !relative.startsWith(".droidforge-original/") && relative != ".droidforge-original") {
+                    visibleFileCount++
+                    // The workspace reads the real directory lazily. Keep only a small
+                    // preview here instead of materialising and sorting every file path.
+                    if (filePreview.size < 500) {
+                        filePreview += DecodedFile(relative, file.length())
+                    }
+                }
+            }
 
             return ApkDecodeResult(
                 sourceName = sourceName,
                 outputDirectory = outputDirectory,
                 metadata = metadata,
-                files = visibleFiles.take(500),
-                totalFileCount = visibleFiles.size,
+                files = filePreview.sortedBy { it.relativePath.lowercase() },
+                totalFileCount = visibleFileCount,
                 decodedXmlCount = decodedXmlCount,
                 warnings = warnings,
                 extractedBytes = extractedBytes

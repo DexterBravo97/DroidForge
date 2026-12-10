@@ -228,7 +228,7 @@ private fun DroidForgeHome(onSelectApk: () -> Unit) {
 
             Divider(color = Color(0xFF2A382F))
             Text(
-                "DroidForge 0.4.0 · Built by Sheheran Nazar",
+                "DroidForge 0.4.1 · Built by Sheheran Nazar",
                 modifier = Modifier.fillMaxWidth(),
                 color = ForgeMuted,
                 fontSize = 11.sp,
@@ -375,13 +375,13 @@ private fun ApkDecoderScreen(
                             Text("  DECODED FILES (${result.totalFileCount})", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                         Text("Tap a text or XML file to preview it. Binary files are extracted unchanged.", color = ForgeMuted, fontSize = 11.sp)
-                        result.files.forEach { item ->
+                        result.files.take(30).forEach { item ->
                             DecodedFileRow(item) {
                                 previewFile = File(result.outputDirectory, item.relativePath)
                             }
                         }
-                        if (result.totalFileCount > result.files.size) {
-                            Text("Showing first ${result.files.size} files. All files are saved in the workspace.", color = ForgeMuted, fontSize = 11.sp)
+                        if (result.totalFileCount > 30) {
+                            Text("Showing 30 preview entries. Open the workspace to browse all ${result.totalFileCount} files.", color = ForgeMuted, fontSize = 11.sp)
                         }
                     }
                 }
