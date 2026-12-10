@@ -106,10 +106,13 @@ private fun DroidForgeApp() {
     var showSplash by remember { mutableStateOf(true) }
     var showDecoder by remember { mutableStateOf(false) }
     var showWorkspace by remember { mutableStateOf(false) }
+    var showProjects by remember { mutableStateOf(false) }
+    var showInstalledApps by remember { mutableStateOf(false) }
     var isDecoding by remember { mutableStateOf(false) }
     var decodeResult by remember { mutableStateOf<ApkDecodeResult?>(null) }
     var decodeError by remember { mutableStateOf<String?>(null) }
     var dexRequest by remember { mutableStateOf<Pair<File, File>?>(null) }
+    var editorRequest by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(Unit) {
         delay(1050)
@@ -119,6 +122,9 @@ private fun DroidForgeApp() {
     fun decodeSelectedApk(uri: Uri) {
         showDecoder = true
         showWorkspace = false
+        showProjects = false
+        showInstalledApps = false
+        editorRequest = null
         isDecoding = true
         decodeResult = null
         decodeError = null
@@ -166,6 +172,18 @@ private fun DroidForgeApp() {
             onBack = { dexRequest = null }
         )
 
+        editorRequest != null -> ProfessionalEditorScreen(
+            initialFile = editorRequest!!,
+            root = editorRequest!!.parentFile ?: homeRoot,
+            onClose = { editorRequest = null },
+            onSaved = { /* File is saved in place; refresh happens when the folder is revisited. */ }
+        )
+
+        showInstalledApps -> InstalledAppsScreen(
+            onBack = { showInstalledApps = false },
+            onOpenApk = openApkFile
+        )
+
         showWorkspace && decodeResult != null -> WorkspaceScreen(
             root = decodeResult!!.outputDirectory,
             projectName = decodeResult!!.metadata.appName,
@@ -193,15 +211,22 @@ private fun DroidForgeApp() {
             onOpenWorkspace = { showWorkspace = true; showDecoder = false }
         )
 
-        else -> WorkspaceScreen(
+        showProjects -> WorkspaceScreen(
             root = homeRoot,
             projectName = "Project library",
-            onBack = { /* The file manager is the app's home screen. */ },
+            onBack = { showProjects = false },
             isHome = true,
             onSelectApk = selectApk,
             onOpenApkFile = openApkFile,
             onOpenApkUri = ::decodeSelectedApk,
             onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot }
+        )
+
+        else -> DeviceFileManagerScreen(
+            onOpenApk = openApkFile,
+            onOpenEditor = { file -> editorRequest = file },
+            onOpenInstalledApps = { showInstalledApps = true },
+            onOpenProjects = { showProjects = true }
         )
     }
 }
@@ -231,6 +256,8 @@ private fun DroidForgeSplash() {
             CircularProgressIndicator(color = ForgeGreen, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             Spacer(Modifier.height(15.dp))
             Text("Preparing your workspace", color = ForgeMuted, fontSize = 12.sp)
+            Spacer(Modifier.height(24.dp))
+            Text("Sheheran Nazar · Sri Lankan Android Developer", color = ForgeMuted, fontSize = 10.sp)
         }
     }
 }

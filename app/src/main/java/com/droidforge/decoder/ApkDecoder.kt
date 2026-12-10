@@ -55,7 +55,13 @@ class ApkDecoder(private val context: Context) {
         val temporaryApk = File(context.cacheDir, "droidforge-${System.nanoTime()}.apk")
         var createdWorkspace: File? = null
         try {
-            context.contentResolver.openInputStream(apkUri)?.use { input ->
+            val apkInput = if (apkUri.scheme == "file") {
+                val path = apkUri.path ?: error("The selected APK path is invalid.")
+                File(path).takeIf { it.isFile }?.inputStream()
+            } else {
+                context.contentResolver.openInputStream(apkUri)
+            }
+            apkInput?.use { input ->
                 FileOutputStream(temporaryApk).use { output -> input.copyTo(output, BUFFER_SIZE) }
             } ?: error("Could not open the selected APK.")
 

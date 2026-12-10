@@ -12,8 +12,8 @@ android {
         applicationId = "com.droidforge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.6.0"
+        versionCode = 11
+        versionName = "0.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,6 +59,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Sora Editor: Android-native code editor with viewport rendering and incremental editing.
+    implementation("io.github.rosemoe:editor:0.24.4")
 
     // Google-maintained smali/baksmali DEX assembler and disassembler (BSD-3-Clause).
     implementation("com.android.tools.smali:smali-baksmali:3.0.10")

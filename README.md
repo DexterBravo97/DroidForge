@@ -4,14 +4,28 @@
 
 > Independent project by Sheheran Nazar — Sri Lankan Android Developer.
 
-DroidForge is an offline-first Android APK engineering workspace built with Kotlin and Jetpack Compose. It opens directly into a project file manager, includes an integrated multi-tab code editor, decodes APK manifests and compiled XML, and now provides DEX disassembly to Smali plus Smali-to-DEX assembly.
+DroidForge is an offline-first Android APK engineering toolkit built with Kotlin and Jetpack Compose. It opens into a device-storage file manager, can extract installed base/split APKs, decodes APK manifests and compiled XML, provides DEX ↔ Smali engineering, and uses an Android-native code editor for text files.
 
-## Current functionality — v0.6.0 (DEX & Smali engineering)
+## Current functionality — v0.6.1 (Professional Editor & Device Engineering)
 
-- Launch into the DroidForge project file manager after the branded splash screen.
-- Open APKs directly from the file manager using Android's document picker.
+- Startup opens the DroidForge device file manager after the branded splash screen; the project library remains a separate screen.
+- Browse shared internal storage manually after granting Android's special all-files access permission on Android 11+.
+- Search the current folder, filter APK/DEX/XML/Smali/text/archive files, sort, inspect properties and create folders.
+- Tap APK files to open them directly in the decoder; tap supported text files to open the Sora-based editor.
+- Open the separate private APK project library without mixing it with device shared storage.
+- Browse installed applications through Android PackageManager, search user apps and optionally include system apps.
+- Extract the installed base APK and all readable split APKs into DroidForge private storage, then send the base APK to the decoder.
+- Use Sora Editor 0.24.4 for an Android-native editing surface with its own text buffer and viewport renderer; file loading and saving run off the UI thread.
+- Edit supported UTF-8 text files up to 12 MB in this build; use undo, redo, save and unsaved-change confirmation.
+- The first save of an edited file creates a `.droidforge-backup` copy beside the original.
+- The app includes the Material3 experimental API opt-in correction for the DEX Engineering screen.
+
+## Existing functionality retained from v0.6.0
+
+- Access the private APK project library from the Projects shortcut in the device file manager.
+- Open APKs directly from the device file manager; the Projects screen also retains Android's document picker.
 - Import APKs and other files into the project library; tapping an imported `.apk` starts decoding.
-- Browse previously decoded APK projects from the startup project library.
+- Browse previously decoded APK projects in the separate private project library.
 - Select an APK using Android's document picker.
 - Read package metadata through Android's package parser (application label, package name, version, SDK levels, permissions and activities).
 - Safely extract APK ZIP entries into an app-private workspace.
@@ -26,28 +40,37 @@ DroidForge is an offline-first Android APK engineering workspace built with Kotl
 - Create folders and blank text files; import files from Android's document picker and export individual files.
 - Bookmark folders/files and reopen recently edited files.
 - Inspect file properties including path, type, size, modified time and access flags.
-- Edit UTF-8 text files including XML, Smali, JSON, properties, Java/Kotlin, HTML, CSS, YAML and Markdown (up to 1 MB per file in the current editor).
-- Multi-tab editor for supported text files, preserving unsaved document state while switching tabs.
-- Syntax colouring for XML, Smali, JSON and common programming/configuration text.
-- Line-number gutter, current line status, find next/previous, case matching and regular-expression search.
-- Replace all, go to line, undo/redo, automatic indentation, duplicate line and line-comment toggling.
-- XML formatting using Android XML Pull Parser/Serializer; review formatting changes and use Undo when needed.
-- Per-tab save and unsaved-change confirmation; text-file limit set to 1 MB for stability.
+- The Sora editor integration currently provides core text editing, undo/redo and safe save. TextMate XML/Smali grammars, multi-tab editing and advanced find/replace UI are not yet integrated into this editor screen.
 - Open a DEX Engineering workspace by selecting `.dex` files from the project file manager.
 - Discover multiple DEX files (`classes.dex`, `classes2.dex`, etc.) within a decoded project.
 - Inspect DEX header/version, file size, strings, types, fields, methods and class-definition counts.
 - Disassemble selected or all discovered DEX files into editable Smali source using Google's smali/baksmali engine.
-- Search generated Smali source by class/file path and open files in the existing multi-tab editor.
+- Search generated Smali source by class/file path and open files in the Sora-based editor.
 - Assemble an edited Smali source directory into a new DEX file under `dex-output/`.
 - Keep original DEX files unchanged; generated Smali projects persist under `.droidforge-smali/` and rebuilt DEX outputs are stored separately.
 - Run DEX inspection, disassembly, assembly and Smali indexing on background IO dispatchers.
 - Keep processing on-device; the decoder and workspace do not upload APK contents.
 
-### Current decoder boundaries
+### Current decoder and editor boundaries
 
-This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted and can now be disassembled into Smali and reassembled into a new DEX file. The rebuilt DEX is not yet repackaged into the original APK. Some unusual or vendor-modified AXML files may not decode. The editor uses lightweight regex-based syntax colouring rather than a full language server. Syntax colouring and line-number rendering are disabled in large-file mode (over 128 KB) to reduce per-keystroke work. Editable files are limited to 1 MB because Compose text fields are not virtualised editors; larger text files remain available in the workspace but are not opened in the full editor yet. Undo snapshots are coalesced and capped to prevent unbounded memory growth. File reads, saves, workspace indexing, project totals, imports, exports, copy/paste and deletes run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
+This is an incremental decoder and workspace, not yet a full Apktool replacement. `resources.arsc` and other non-XML binary assets are extracted unchanged; resource IDs are not yet resolved to symbolic names. DEX files are extracted and can be disassembled into Smali and reassembled into a separate DEX file. The rebuilt DEX is not yet repackaged into the original APK. Some unusual or vendor-modified AXML files may not decode. Sora Editor is integrated as the core Android-native text editor, but this release does not yet register XML/Smali TextMate grammars or language servers. Editable files are limited to 12 MB as a device-memory guardrail. File reads, saves, workspace indexing and APK extraction run on background dispatchers. The workspace search result is capped at 5,000 entries for responsiveness. XML formatting can normalize whitespace or namespace presentation, so review changes and use Undo if needed. APK rebuild, alignment and signing are not implemented yet.
 
-The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected.
+The decoder applies extraction safeguards: a maximum of 30,000 ZIP entries, 256 MB per non-XML entry, 8 MB per XML entry decoded in memory (larger resource XML is extracted unchanged with a warning; an oversized manifest is rejected), and 1 GB total expanded content. Unsafe ZIP paths are rejected. The Sora editor is limited to 12 MB per editable UTF-8 file in this release; device memory and encoding still affect practical limits.
+
+## v0.6.1 Professional Editor & Device Engineering
+
+- Replaced the previous Compose `BasicTextField` whole-document renderer with Sora Editor 0.24.4. Sora owns its text buffer and viewport rendering, avoiding the previous full-document Compose transformation on every keystroke.
+- Increased the editor input limit from 1 MB to 12 MB and moved file reads/saves to IO dispatchers.
+- Added Sora undo/redo, save status, unsaved-change confirmation and a first-save backup copy.
+- Added a dedicated device-storage file manager as the startup screen, with manual folder navigation, search, APK/DEX/XML/Smali/text/archive filters, sorting, file information and folder creation.
+- Added a separate Installed Applications screen. It extracts the base APK and readable split APKs through Android PackageManager into private app storage.
+- Updated the decoder to accept local `file://` APK paths as well as Android content URIs.
+- Added `MANAGE_EXTERNAL_STORAGE` and `QUERY_ALL_PACKAGES` for the sideloaded engineering build. Android restrictions still prevent access to other apps' private data directories. Google Play distribution requires a policy review for these restricted permissions.
+- Applied the missing Material3 experimental API opt-in to the DEX screen.
+
+### v0.6.1 known boundaries
+
+Sora Editor is integrated as its base editor module. This build does not yet register XML/Smali TextMate grammars, language servers or semantic analysis. The 12 MB limit is a guardrail rather than a guarantee of smooth editing on all devices. The new file manager browses user-accessible shared storage; it does not bypass Android's protected app-private directories. Installed-app extraction copies the base APK and readable split APK files, but does not automatically merge split packages into a universal APK.
 
 ## v0.6.0 DEX & Smali engineering update
 
@@ -102,6 +125,7 @@ Have an idea for an Android application? Contact me:
 
 - Kotlin
 - Jetpack Compose / Material 3
+- Sora Editor 0.24.4 for Android-native code editing (LGPL-2.1-or-later)
 - Google smali/baksmali 3.0.10 for DEX ↔ Smali
 - Android SDK 35; minimum SDK 26
 - Android PackageManager for APK metadata
@@ -134,12 +158,12 @@ Have an idea for an Android application? Contact me:
 - [x] Extracted file list and text/XML preview
 - [x] Advanced workspace with search, type filters and sorting
 - [x] Multi-select, copy/cut/paste, rename, delete and create operations
-- [x] Import/export, bookmarks, recent files and file properties
-- [x] Multi-tab syntax-coloured text editor with line numbers, regex search/replace, go-to-line, auto-indent, XML formatting and undo/redo
+- [x] Import/export, bookmarks, recent files and file properties in the private project workspace
+- [x] Sora-based Android-native code editor with viewport rendering, undo/redo and save recovery
 - [ ] Semantic code intelligence, completion, refactoring and large-file streaming
 - [ ] Full `resources.arsc` parsing and symbolic resource resolution
-- [ ] DEX disassembly to Smali
-- [ ] Smali assembly
+- [x] DEX disassembly to Smali
+- [x] Smali assembly to a separate DEX output
 - [ ] Resource replacement and manifest editing
 - [ ] APK rebuild pipeline
 - [ ] APK alignment, signing and signature verification
@@ -148,13 +172,13 @@ Have an idea for an Android application? Contact me:
 
 ## Upstream projects and licensing
 
-DroidForge currently implements its AXML reader in Kotlin and does not bundle Apktool, Apktool M, or Zword code/binaries. Any future integration will be reviewed for Android compatibility and licence requirements before distribution.
+DroidForge currently implements its AXML reader in Kotlin and does not bundle Apktool, Apktool M, or Zword code/binaries. Sora Editor is a separately licensed dependency; see `THIRD_PARTY_NOTICES.md` and `licenses/LGPL-2.1.txt`. Any future integration will be reviewed for Android compatibility and licence requirements before distribution.
 
 - Zword: https://github.com/sai2fast/zword
 - Apktool M updates: https://github.com/Maximoff/Apktool-M-updates
 - Official Apktool: https://github.com/iBotPeaches/Apktool
 
-The Apktool M updates repository is not the complete Apktool M application source. Do not redistribute proprietary Apktool M components or create a derivative without the required permission.
+The uploaded Apktool M archive includes its own restrictive licence. DroidForge does not copy or redistribute Apktool M implementation, source, binaries or assets. We implement comparable user-facing workflows independently using appropriately licensed components. The Apktool M updates repository is not the complete Apktool M application source.
 
 ## Responsible use
 

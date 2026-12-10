@@ -1,8 +1,18 @@
 # Third-party notices
 
+## Sora Editor 0.24.4
+
+- Artifact: `io.github.rosemoe:editor:0.24.4`
+- Project: https://github.com/Rosemoe/sora-editor
+- Documentation: https://project-sora.github.io/sora-editor-docs/
+- License: GNU Lesser General Public License, version 2.1 or (at your option) any later version (LGPL-2.1-or-later).
+- Copyright: Copyright (C) 2020-2026 Rosemoe.
+
+DroidForge uses Sora Editor as an unmodified third-party Android code-editor dependency. DroidForge does not claim ownership of Sora Editor. The applicable LGPL text is included at `licenses/LGPL-2.1.txt`. The upstream source is available at the project URL above. Any redistribution of the application must retain this notice and comply with the LGPL, including the requirements that apply to relinking/replacing the library and to any modifications made to the library itself.
+
 ## Google smali / baksmali
 
-DroidForge uses the following open-source libraries for DEX disassembly and Smali assembly:
+DroidForge uses the following libraries for DEX disassembly and Smali assembly:
 
 - `com.android.tools.smali:smali-baksmali:3.0.10`
 - `com.android.tools.smali:smali:3.0.10`
