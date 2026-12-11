@@ -1,0 +1,95 @@
+name: Import DroidForge v0.8.0 Private APK Workspace
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: droidforge-v080-import
+  cancel-in-progress: false
+
+jobs:
+  import-v080:
+    name: Replace general file manager with private APK workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip rsync
+
+      - name: Extract and validate v0.8.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-v0.8.0.zip"
+          test -f "$ARCHIVE" || {
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            exit 1
+          }
+
+          mkdir -p /tmp/droidforge-v080
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-v080
+          PROJECT_DIR="$(find /tmp/droidforge-v080 -type f -name settings.gradle.kts -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR" || {
+            echo "ERROR: settings.gradle.kts was not found in the archive."
+            exit 1
+          }
+
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/PrivateApkWorkspaceScreen.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/decoder/ApkDecoder.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/WorkspaceScreen.kt"
+          test -f "$PROJECT_DIR/app/src/test/java/com/droidforge/apk/ApkBuildEngineTest.kt"
+          test ! -f "$PROJECT_DIR/app/src/main/java/com/droidforge/DeviceFileManagerScreen.kt"
+          test ! -f "$PROJECT_DIR/app/src/main/java/com/droidforge/DeviceStorageScreen.kt"
+
+          grep -q 'versionCode = 13' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -q 'versionName = "0.8.0"' "$PROJECT_DIR/app/build.gradle.kts"
+          ! grep -q 'MANAGE_EXTERNAL_STORAGE' "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          ! grep -q 'READ_EXTERNAL_STORAGE' "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          grep -q 'QUERY_ALL_PACKAGES' "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          grep -q 'source.apk' "$PROJECT_DIR/app/src/main/java/com/droidforge/decoder/ApkDecoder.kt"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "DroidForge v0.8.0 source validation passed."
+
+      - name: Import private-workspace source and remove old file-manager screens
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            "$PROJECT_DIR/" ./
+
+          rm -f app/src/main/java/com/droidforge/DeviceFileManagerScreen.kt
+          rm -f app/src/main/java/com/droidforge/DeviceStorageScreen.kt
+          rm -f DroidForge-v0.8.0.zip
+
+          echo "Updated source. Existing GitHub workflows were preserved."
+
+      - name: Commit v0.8.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Release DroidForge v0.8.0 Private APK Workspace"
+          git push origin HEAD:main
