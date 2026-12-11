@@ -1,0 +1,76 @@
+name: Import DroidForge v1.0.0 Branded APK Engineering
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: droidforge-v100-import
+  cancel-in-progress: false
+
+jobs:
+  import-v100:
+    name: Import v1.0.0 icon, installed-app and decompile options
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Validate and extract project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="DroidForge-v1.0.0.zip"
+          test -f "$ARCHIVE"
+          mkdir -p /tmp/droidforge-v100
+          unzip -q "$ARCHIVE" -d /tmp/droidforge-v100
+          PROJECT_DIR="$(find /tmp/droidforge-v100 -type f -name settings.gradle.kts -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR"
+
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/DecompileOptionsDialog.kt"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/decoder/ApkDecodeOptions.kt"
+          test -f "$PROJECT_DIR/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"
+          test -f "$PROJECT_DIR/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+          grep -Fq 'versionName = "1.0.0"' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -Fq 'versionCode = 17' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -Fq 'pm.getApplicationIcon(info).toBitmap(96, 96)' "$PROJECT_DIR/app/src/main/java/com/droidforge/InstalledAppsScreen.kt"
+          grep -Fq 'DexEngine.disassemble(dexFile, outputDirectory)' "$PROJECT_DIR/app/src/main/java/com/droidforge/decoder/ApkDecoder.kt"
+          grep -Fq 'useBuiltInFramework' "$PROJECT_DIR/app/src/main/java/com/droidforge/decoder/ApkDecodeOptions.kt"
+          grep -Fq 'name == ".nomedia"' "$PROJECT_DIR/app/src/main/java/com/droidforge/apk/ApkBuildEngine.kt"
+          grep -Fq 'android:icon="@mipmap/ic_launcher"' "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "DroidForge v1.0.0 source validation passed."
+
+      - name: Import source and preserve existing workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='local.properties' \
+            "$PROJECT_DIR/" ./
+          rm -f DroidForge-v1.0.0.zip
+          echo "Imported v1.0.0 source. Existing .github workflows were preserved."
+
+      - name: Commit v1.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Release DroidForge v1.0.0 branded APK engineering"
+          git push origin HEAD:main
