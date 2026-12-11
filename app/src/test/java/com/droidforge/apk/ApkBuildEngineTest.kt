@@ -21,6 +21,8 @@ class ApkBuildEngineTest {
         val manifest = File(root, "AndroidManifest.xml").apply { writeText("<manifest />") }
         val originalXml = byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00)
         File(root, ".droidforge-original/AndroidManifest.axml").apply { parentFile!!.mkdirs(); writeBytes(originalXml) }
+        File(root, ".droidforge-original/source.apk").apply { writeBytes(byteArrayOf(8, 8, 8, 8)) }
+        File(root, ".droidforge-original/project.properties").apply { writeText("appName=Test App\\npackageName=com.example.test\\n") }
         File(root, "res/layout/main.xml").apply { parentFile!!.mkdirs(); writeText("<LinearLayout />") }
         val compiledLayout = byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00)
         File(root, ".droidforge-original/res/layout/main.xml").apply { parentFile!!.mkdirs(); writeBytes(compiledLayout) }
@@ -43,6 +45,8 @@ class ApkBuildEngineTest {
             assertArrayEquals(byteArrayOf(1, 2, 3), zip.getInputStream(zip.getEntry("res/drawable/icon.png")).readBytes())
             assertArrayEquals(byteArrayOf(9, 8, 7), zip.getInputStream(zip.getEntry("resources.arsc")).readBytes())
             assertTrue(zip.getEntry(".droidforge-smali/classes/com/example/Hidden.smali") == null)
+            assertTrue(zip.getEntry(".droidforge-original/source.apk") == null)
+            assertTrue(zip.getEntry(".droidforge-original/project.properties") == null)
             assertTrue(zip.getEntry("META-INF/OLD.RSA") == null)
         }
         assertTrue(manifest.isFile)

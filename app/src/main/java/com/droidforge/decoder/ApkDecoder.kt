@@ -12,6 +12,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.Properties
 
 data class ApkMetadata(
     val appName: String,
@@ -76,7 +77,23 @@ class ApkDecoder(private val context: Context) {
             check(outputDirectory.mkdirs()) { "Could not create the decoded workspace." }
             createdWorkspace = outputDirectory
 
-            val originalDirectory = File(outputDirectory, ".droidforge-original")
+            val originalDirectory = File(outputDirectory, ".droidforge-original").apply { mkdirs() }
+            // Keep the untouched source APK and project metadata inside app-private storage.
+            // ApkBuildEngine deliberately excludes .droidforge-original from generated APKs.
+            temporaryApk.copyTo(File(originalDirectory, "source.apk"), overwrite = true)
+            val projectProperties = Properties().apply {
+                setProperty("sourceName", sourceName)
+                setProperty("appName", metadata.appName)
+                setProperty("packageName", metadata.packageName)
+                setProperty("versionName", metadata.versionName)
+                setProperty("versionCode", metadata.versionCode)
+                setProperty("minSdk", metadata.minSdk?.toString() ?: "")
+                setProperty("targetSdk", metadata.targetSdk?.toString() ?: "")
+                setProperty("decodedAt", System.currentTimeMillis().toString())
+            }
+            FileOutputStream(File(originalDirectory, "project.properties")).use {
+                projectProperties.store(it, "DroidForge private APK project")
+            }
             val warnings = mutableListOf<String>()
             val seenEntries = mutableSetOf<String>()
             var entryCount = 0

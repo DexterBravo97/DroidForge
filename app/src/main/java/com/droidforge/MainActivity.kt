@@ -100,18 +100,17 @@ class MainActivity : ComponentActivity() {
 private fun DroidForgeApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val homeRoot = remember(context) {
+    val privateApkRoot = remember(context) {
         File(context.filesDir, "decoded-apks").apply { mkdirs() }
     }
 
     var showSplash by remember { mutableStateOf(true) }
-    var showDecoder by remember { mutableStateOf(false) }
-    var showWorkspace by remember { mutableStateOf(false) }
-    var showProjects by remember { mutableStateOf(false) }
     var showInstalledApps by remember { mutableStateOf(false) }
     var isDecoding by remember { mutableStateOf(false) }
-    var decodeResult by remember { mutableStateOf<ApkDecodeResult?>(null) }
     var decodeError by remember { mutableStateOf<String?>(null) }
+    var projectRefreshKey by remember { mutableStateOf(0) }
+    var activeProject by remember { mutableStateOf<File?>(null) }
+    var activeProjectName by remember { mutableStateOf("") }
     var dexRequest by remember { mutableStateOf<Pair<File, File>?>(null) }
     var editorRequest by remember { mutableStateOf<File?>(null) }
     var engineeringRequest by remember { mutableStateOf<File?>(null) }
@@ -122,21 +121,21 @@ private fun DroidForgeApp() {
     }
 
     fun decodeSelectedApk(uri: Uri) {
-        showDecoder = true
-        showWorkspace = false
-        showProjects = false
         showInstalledApps = false
-        editorRequest = null
+        activeProject = null
         isDecoding = true
-        decodeResult = null
         decodeError = null
         scope.launch {
             try {
-                decodeResult = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     ApkDecoder(context.applicationContext).decode(uri)
                 }
+                activeProject = result.outputDirectory
+                activeProjectName = result.metadata.appName
+                projectRefreshKey++
             } catch (exception: Exception) {
                 decodeError = exception.message ?: "APK decoding failed."
+                projectRefreshKey++
             } finally {
                 isDecoding = false
             }
@@ -176,9 +175,9 @@ private fun DroidForgeApp() {
 
         editorRequest != null -> ProfessionalEditorScreen(
             initialFile = editorRequest!!,
-            root = editorRequest!!.parentFile ?: homeRoot,
+            root = editorRequest!!.parentFile ?: privateApkRoot,
             onClose = { editorRequest = null },
-            onSaved = { /* File is saved in place; refresh happens when the folder is revisited. */ }
+            onSaved = { /* The workspace refreshes when it is reopened. */ }
         )
 
         engineeringRequest != null -> ApkEngineeringScreen(
@@ -193,50 +192,37 @@ private fun DroidForgeApp() {
             onOpenApk = openApkFile
         )
 
-        showWorkspace && decodeResult != null -> WorkspaceScreen(
-            root = decodeResult!!.outputDirectory,
-            projectName = decodeResult!!.metadata.appName,
+        activeProject != null -> WorkspaceScreen(
+            root = activeProject!!,
+            projectName = activeProjectName.ifBlank { activeProject!!.name },
             onBack = {
-                showWorkspace = false
-                decodeResult = null
+                activeProject = null
+                projectRefreshKey++
             },
-            isHome = false,
             onSelectApk = selectApk,
             onOpenApkFile = openApkFile,
-            onOpenApkUri = ::decodeSelectedApk,
             onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot },
             onOpenApkEngineering = { root -> engineeringRequest = root }
         )
 
-        showDecoder -> ApkDecoderScreen(
+        else -> PrivateApkWorkspaceScreen(
+            root = privateApkRoot,
+            refreshKey = projectRefreshKey,
             isDecoding = isDecoding,
-            result = decodeResult,
-            error = decodeError,
-            onBack = {
-                showDecoder = false
-                decodeResult = null
+            decodeError = decodeError,
+            onOpenApk = {
                 decodeError = null
+                selectApk()
             },
-            onSelectAnother = selectApk,
-            onOpenWorkspace = { showWorkspace = true; showDecoder = false }
-        )
-
-        showProjects -> WorkspaceScreen(
-            root = homeRoot,
-            projectName = "Project library",
-            onBack = { showProjects = false },
-            isHome = true,
-            onSelectApk = selectApk,
-            onOpenApkFile = openApkFile,
-            onOpenApkUri = ::decodeSelectedApk,
-            onOpenDexFile = { file, projectRoot -> dexRequest = file to projectRoot }
-        )
-
-        else -> DeviceFileManagerScreen(
-            onOpenApk = openApkFile,
-            onOpenEditor = { file -> editorRequest = file },
-            onOpenInstalledApps = { showInstalledApps = true },
-            onOpenProjects = { showProjects = true }
+            onOpenInstalledApps = {
+                decodeError = null
+                showInstalledApps = true
+            },
+            onOpenProject = { directory, appName ->
+                activeProject = directory
+                activeProjectName = appName
+                decodeError = null
+            }
         )
     }
 }

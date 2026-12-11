@@ -215,7 +215,7 @@ object ApkSigningEngine {
                 .setV2SigningEnabled(true)
                 .setV3SigningEnabled(true)
                 .setV4SigningEnabled(false)
-                .setCreatedBy("DroidForge v0.7.0")
+                .setCreatedBy("DroidForge v0.8.0")
                 .build()
                 .sign()
             require(outputApk.isFile && outputApk.length() > 0L) { "APK signer did not create an output file." }
