@@ -1,0 +1,62 @@
+name: Import DroidForge v0.8.2 Kotlin Hotfix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: droidforge-v082-import
+  cancel-in-progress: false
+
+jobs:
+  import-v082:
+    name: Import DroidForge v0.8.2 source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Validate and extract v0.8.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f DroidForge-v0.8.2.zip
+          mkdir -p /tmp/droidforge-v082
+          unzip -q DroidForge-v0.8.2.zip -d /tmp/droidforge-v082
+          PROJECT_DIR="$(find /tmp/droidforge-v082 -type f -name settings.gradle.kts -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR"
+          test -f "$PROJECT_DIR/app/src/main/java/com/droidforge/dex/DexEngineeringScreen.kt"
+          test -f "$PROJECT_DIR/app/src/test/java/com/droidforge/dex/DexEngineDiscoveryTest.kt"
+          grep -Fq '.relativePathOrSelf(projectRoot).lowercase(Locale.ROOT)' "$PROJECT_DIR/app/src/main/java/com/droidforge/dex/DexEngineeringScreen.kt"
+          grep -Fq 'versionName = "0.8.2"' "$PROJECT_DIR/app/build.gradle.kts"
+          grep -Fq 'versionCode = 15' "$PROJECT_DIR/app/build.gradle.kts"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "v0.8.2 source validation passed."
+
+      - name: Import source and preserve repository workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='local.properties' "$PROJECT_DIR/" ./
+          rm -f DroidForge-v0.8.2.zip
+          echo "DroidForge v0.8.2 source imported."
+
+      - name: Commit hotfix
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Fix Kotlin DEX file sorting in v0.8.2"
+          git push origin HEAD:main
