@@ -110,7 +110,7 @@ fun DexEngineeringScreen(
             val found = withContext(Dispatchers.IO) { DexEngine.findDexFiles(projectRoot) }
             dexFiles = (found + selectedDex.takeIf { it.isFile }.orEmptyFile())
                 .distinctBy { it.absolutePath }
-                .sortedBy { it.relativeToOrSelf(projectRoot).lowercase(Locale.ROOT) }
+                .sortedBy { it.relativePathOrSelf(projectRoot).lowercase(Locale.ROOT) }
         }
     }
 
@@ -120,7 +120,7 @@ fun DexEngineeringScreen(
         }
         dexFiles = (loaded.first + selectedDex.takeIf { it.isFile }.orEmptyFile())
             .distinctBy { it.absolutePath }
-            .sortedBy { it.relativeToOrSelf(projectRoot).lowercase(Locale.ROOT) }
+            .sortedBy { it.relativePathOrSelf(projectRoot).lowercase(Locale.ROOT) }
         outputs = loaded.second
         activeOutput = loaded.second.firstOrNull()
     }
