@@ -1,4 +1,4 @@
-# DroidForge v0.8.0
+# DroidForge v0.8.1
 
 **Private APK Workspace — Decode. Edit. Rebuild. Sign.**
 

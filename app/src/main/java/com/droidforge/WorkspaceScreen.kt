@@ -564,7 +564,7 @@ fun WorkspaceScreen(
                                 } else if (entry.file.extension.equals("apk", ignoreCase = true)) {
                                     onOpenApkFile(entry.file)
                                 } else if (entry.file.extension.equals("dex", ignoreCase = true)) {
-                                    onOpenDexFile(entry.file, currentDir)
+                                    onOpenDexFile(entry.file, root)
                                 } else if (isEditableText(entry.file)) {
                                     editorTarget = entry.file
                                     addRecent(context, root, entry.file)
