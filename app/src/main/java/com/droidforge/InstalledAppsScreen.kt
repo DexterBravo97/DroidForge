@@ -7,6 +7,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import android.graphics.Bitmap
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +71,8 @@ private data class InstalledAppItem(
     val packageName: String,
     val versionName: String,
     val splitCount: Int,
-    val isSystem: Boolean
+    val isSystem: Boolean,
+    val iconBitmap: Bitmap?
 )
 
 private data class ExtractedApp(val baseApk: File, val outputDirectory: File, val apkCount: Int)
@@ -159,7 +164,15 @@ fun InstalledAppsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Filled.Android, contentDescription = null, tint = AppsGreen, modifier = Modifier.size(30.dp))
+                                if (app.iconBitmap != null) {
+                                    Image(
+                                        bitmap = app.iconBitmap.asImageBitmap(),
+                                        contentDescription = "${app.label} icon",
+                                        modifier = Modifier.size(42.dp)
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Android, contentDescription = null, tint = AppsGreen, modifier = Modifier.size(42.dp))
+                                }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(app.label, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     Text(app.packageName, color = AppsMuted, fontSize = 9.sp, maxLines = 1)
@@ -239,7 +252,8 @@ private fun loadInstalledApps(context: Context, query: String, includeSystem: Bo
                 packageName = packageName,
                 versionName = packageInfo?.versionName ?: "Unknown",
                 splitCount = info.splitSourceDirs?.size ?: 0,
-                isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                iconBitmap = runCatching { pm.getApplicationIcon(info).toBitmap(96, 96) }.getOrNull()
             )
         }
         .sortedBy { it.label.lowercase(Locale.ROOT) }

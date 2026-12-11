@@ -1,5 +1,6 @@
 package com.droidforge
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,11 +120,10 @@ fun PrivateApkWorkspaceScreen(
                     }
                 },
                 navigationIcon = {
-                    Icon(
-                        Icons.Filled.Android,
+                    Image(
+                        painter = painterResource(id = R.drawable.droidforge_launcher),
                         contentDescription = "DroidForge",
-                        tint = PrivateGreen,
-                        modifier = Modifier.padding(horizontal = 13.dp).size(28.dp)
+                        modifier = Modifier.padding(horizontal = 13.dp).size(32.dp)
                     )
                 },
                 actions = {

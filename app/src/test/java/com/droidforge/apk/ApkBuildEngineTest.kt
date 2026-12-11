@@ -30,6 +30,7 @@ class ApkBuildEngineTest {
         File(root, "res/drawable/icon.png.droidforge-backup").writeBytes(byteArrayOf(9, 9, 9))
         File(root, "res/drawable/icon.png.droidforge-tmp").writeBytes(byteArrayOf(8, 8, 8))
         File(root, "resources.arsc").writeBytes(byteArrayOf(9, 8, 7))
+        File(root, ".nomedia").writeBytes(byteArrayOf())
         val originalDex = File(root, "classes.dex").apply { writeBytes(byteArrayOf(1, 1, 1)) }
         val smaliDir = File(root, ".droidforge-smali/classes").apply { mkdirs() }
         File(smaliDir, ".droidforge-source-dex").writeText(originalDex.absolutePath)
@@ -52,11 +53,42 @@ class ApkBuildEngineTest {
             assertTrue(zip.getEntry("META-INF/OLD.RSA") == null)
             assertTrue(zip.getEntry("res/drawable/icon.png.droidforge-backup") == null)
             assertTrue(zip.getEntry("res/drawable/icon.png.droidforge-tmp") == null)
+            assertTrue(zip.getEntry(".nomedia") == null)
         }
         assertTrue(manifest.isFile)
         assertEquals(1, result.validation.dexEntryCount)
         assertTrue(result.validation.entryCount > 0)
         assertTrue(result.validation.manifestSize > 0L)
+    }
+
+
+    @Test
+    fun buildRestoresAdditionalCompiledXmlOutsideResDirectory() {
+        val root = temp.newFolder("additional-xml-project")
+        File(root, "AndroidManifest.xml").writeText("<manifest />")
+        val compiledManifest = byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00)
+        File(root, ".droidforge-original/AndroidManifest.axml").apply {
+            parentFile!!.mkdirs()
+            writeBytes(compiledManifest)
+        }
+        val compiledAssetXml = byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00)
+        File(root, "assets/layout.xml").apply {
+            parentFile!!.mkdirs()
+            writeText("<layout />")
+        }
+        File(root, ".droidforge-original/assets/layout.xml").apply {
+            parentFile!!.mkdirs()
+            writeBytes(compiledAssetXml)
+        }
+
+        val result = ApkBuildEngine.buildUnsigned(root)
+        ZipFile(result.unsignedApk).use { zip ->
+            assertArrayEquals(
+                compiledAssetXml,
+                zip.getInputStream(zip.getEntry("assets/layout.xml")).readBytes()
+            )
+        }
+        assertTrue(result.preservedBinaryXmlEntries.contains("assets/layout.xml"))
     }
 
     @Test

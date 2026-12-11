@@ -113,6 +113,15 @@ object ApkBuildEngine {
                                 else -> error("Original compiled XML backup is missing for $relative. Re-decode the original APK before building.")
                             }
                         }
+                        relative.endsWith(".xml", true) -> {
+                            val backup = File(projectRoot, ".droidforge-original/$relative")
+                            if (backup.isFile && ResourceEngineering.isCompiledBinaryXml(backup)) {
+                                preservedXml += relative
+                                backup
+                            } else {
+                                file
+                            }
+                        }
                         relative.endsWith(".dex", true) -> dexReplacements[relative]?.also { replacedDex += relative } ?: file
                         else -> file
                     }
@@ -185,7 +194,8 @@ object ApkBuildEngine {
 
     private fun isWorkspaceTemporaryFile(file: File): Boolean {
         val name = file.name.lowercase(Locale.ROOT)
-        return name.endsWith(".droidforge-backup") ||
+        return name == ".nomedia" ||
+            name.endsWith(".droidforge-backup") ||
             name.endsWith(".droidforge-tmp") ||
             name.endsWith(".droidforge-new") ||
             name.endsWith(".droidforge-restore") ||

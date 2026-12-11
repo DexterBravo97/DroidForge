@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import com.droidforge.decoder.ApkDecodeOptions
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,6 +108,10 @@ private fun DroidForgeApp() {
     }
 
     var showSplash by remember { mutableStateOf(true) }
+    var showDecodeOptions by remember { mutableStateOf(false) }
+    var launchPickerAfterOptions by remember { mutableStateOf(false) }
+    var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
+    var decodeOptions by remember { mutableStateOf(ApkDecodeOptions()) }
     var showInstalledApps by remember { mutableStateOf(false) }
     var isDecoding by remember { mutableStateOf(false) }
     var decodeError by remember { mutableStateOf<String?>(null) }
@@ -120,7 +127,7 @@ private fun DroidForgeApp() {
         showSplash = false
     }
 
-    fun decodeSelectedApk(uri: Uri) {
+    fun decodeSelectedApk(uri: Uri, options: ApkDecodeOptions = decodeOptions) {
         showInstalledApps = false
         activeProject = null
         isDecoding = true
@@ -128,7 +135,7 @@ private fun DroidForgeApp() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    ApkDecoder(context.applicationContext).decode(uri)
+                    ApkDecoder(context.applicationContext).decode(uri, options)
                 }
                 activeProject = result.outputDirectory
                 activeProjectName = result.metadata.appName
@@ -145,22 +152,20 @@ private fun DroidForgeApp() {
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) decodeSelectedApk(uri)
+        if (uri != null) decodeSelectedApk(uri, decodeOptions)
     }
 
     val selectApk = {
-        apkPicker.launch(
-            arrayOf(
-                "application/vnd.android.package-archive",
-                "application/octet-stream",
-                "application/zip"
-            )
-        )
+        pendingApkUri = null
+        launchPickerAfterOptions = true
+        showDecodeOptions = true
     }
 
     val openApkFile: (File) -> Unit = { file ->
         if (file.isFile && file.extension.equals("apk", ignoreCase = true)) {
-            decodeSelectedApk(Uri.fromFile(file))
+            pendingApkUri = Uri.fromFile(file)
+            launchPickerAfterOptions = false
+            showDecodeOptions = true
         }
     }
 
@@ -225,6 +230,35 @@ private fun DroidForgeApp() {
             }
         )
     }
+
+    if (showDecodeOptions) {
+        DecompileOptionsDialog(
+            initialOptions = decodeOptions,
+            onDismiss = {
+                showDecodeOptions = false
+                pendingApkUri = null
+                launchPickerAfterOptions = false
+            },
+            onConfirm = { chosenOptions ->
+                decodeOptions = chosenOptions
+                showDecodeOptions = false
+                val uri = pendingApkUri
+                pendingApkUri = null
+                if (uri != null) {
+                    decodeSelectedApk(uri, chosenOptions)
+                } else if (launchPickerAfterOptions) {
+                    launchPickerAfterOptions = false
+                    apkPicker.launch(
+                        arrayOf(
+                            "application/vnd.android.package-archive",
+                            "application/octet-stream",
+                            "application/zip"
+                        )
+                    )
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -241,7 +275,11 @@ private fun DroidForgeSplash() {
                     .background(ForgeGreen.copy(alpha = 0.14f), RoundedCornerShape(30.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Android, contentDescription = "DroidForge", tint = ForgeGreen, modifier = Modifier.size(66.dp))
+                Image(
+                    painter = painterResource(id = R.drawable.droidforge_launcher),
+                    contentDescription = "DroidForge",
+                    modifier = Modifier.size(94.dp)
+                )
             }
             Spacer(Modifier.height(24.dp))
             Text("DroidForge", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)

@@ -1,5 +1,7 @@
 package com.droidforge.decoder
 
+import com.droidforge.dex.DexEngine
+
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -51,7 +53,7 @@ class ApkDecoder(private val context: Context) {
         private const val BUFFER_SIZE = 32 * 1024
     }
 
-    fun decode(apkUri: Uri): ApkDecodeResult {
+    fun decode(apkUri: Uri, options: ApkDecodeOptions = ApkDecodeOptions()): ApkDecodeResult {
         val sourceName = queryDisplayName(apkUri) ?: "selected.apk"
         val temporaryApk = File(context.cacheDir, "droidforge-${System.nanoTime()}.apk")
         var createdWorkspace: File? = null
@@ -122,8 +124,14 @@ class ApkDecoder(private val context: Context) {
                     target.parentFile?.mkdirs()
 
                     val isManifest = relativePath == "AndroidManifest.xml"
-                    val isResourceXml = relativePath.startsWith("res/") && relativePath.endsWith(".xml", ignoreCase = true)
-                    if (isManifest || isResourceXml) {
+                    val isXml = relativePath.endsWith(".xml", ignoreCase = true)
+                    val isStandardResourceXml = relativePath.startsWith("res/") && isXml
+                    val shouldHandleXml = isManifest || isStandardResourceXml ||
+                        (options.decodeAdditionalXml && isXml)
+
+                    if (isManifest) manifestFound = true
+
+                    if (shouldHandleXml && (isManifest || options.decompileResources)) {
                         if (entry.size >= 0L && entry.size > MAX_XML_BYTES) {
                             require(!isManifest) { "AndroidManifest.xml exceeds the 8 MB decoding safety limit." }
                             val copied = zip.getInputStream(entry).use {
@@ -134,18 +142,12 @@ class ApkDecoder(private val context: Context) {
                         } else {
                             val bytes = zip.getInputStream(entry).use { readEntry(it, entry.size, extractedBytes) }
                             extractedBytes += bytes.size
-                            if (isManifest) {
-                                manifestFound = true
-                                val original = File(originalDirectory, "AndroidManifest.axml")
-                                original.parentFile?.mkdirs()
-                                original.writeBytes(bytes)
-                                val readable = BinaryXmlDecoder.decode(bytes)
-                                target.writeText(readable, Charsets.UTF_8)
-                                decodedXmlCount++
-                            } else {
-                                val original = File(originalDirectory, relativePath)
-                                original.parentFile?.mkdirs()
-                                original.writeBytes(bytes)
+                            val originalName = if (isManifest) "AndroidManifest.axml" else relativePath
+                            val original = File(originalDirectory, originalName)
+                            original.parentFile?.mkdirs()
+                            original.writeBytes(bytes)
+
+                            if (options.decompileResources && options.useBuiltInFramework) {
                                 try {
                                     target.writeText(BinaryXmlDecoder.decode(bytes), Charsets.UTF_8)
                                     decodedXmlCount++
@@ -153,6 +155,8 @@ class ApkDecoder(private val context: Context) {
                                     target.writeBytes(bytes)
                                     warnings += "Could not decode $relativePath; original binary XML was preserved."
                                 }
+                            } else {
+                                target.writeBytes(bytes)
                             }
                         }
                     } else {
@@ -166,11 +170,43 @@ class ApkDecoder(private val context: Context) {
             }
 
             require(manifestFound) { "This file does not contain an AndroidManifest.xml entry." }
+
+            if (options.createNoMedia) {
+                File(outputDirectory, ".nomedia").writeBytes(byteArrayOf())
+            }
+
+            // DEX processing is performed on the caller's IO dispatcher.
+            // All-DEX mode includes root and nested DEX entries.
+            val dexCandidates = when {
+                options.decompileAllDex -> DexEngine.findDexFiles(outputDirectory)
+                options.decompileClassesDex -> DexEngine.findDexFiles(outputDirectory)
+                    .filter {
+                        it.parentFile == outputDirectory &&
+                            it.name.matches(Regex("classes(?:\\d+)?\\.dex", RegexOption.IGNORE_CASE))
+                    }
+                else -> emptyList()
+            }
+            dexCandidates.forEach { dexFile ->
+                try {
+                    DexEngine.disassemble(dexFile, outputDirectory)
+                } catch (exception: Exception) {
+                    warnings += "Could not disassemble ${dexFile.name}: ${exception.message ?: exception.javaClass.simpleName}"
+                }
+            }
+            if ((options.decompileAllDex || options.decompileClassesDex) && dexCandidates.isEmpty()) {
+                warnings += "No matching DEX files were found for the selected decompilation options."
+            }
+
             var visibleFileCount = 0
             val filePreview = mutableListOf<DecodedFile>()
             outputDirectory.walkTopDown().forEach { file ->
                 val relative = file.relativeTo(outputDirectory).invariantSeparatorsPath
-                if (file.isFile && !relative.startsWith(".droidforge-original/") && relative != ".droidforge-original") {
+                if (file.isFile &&
+                    !relative.startsWith(".droidforge-original/") &&
+                    relative != ".droidforge-original" &&
+                    !relative.startsWith(".droidforge-smali/") &&
+                    relative != ".droidforge-smali" &&
+                    relative != ".nomedia") {
                     visibleFileCount++
                     // The workspace reads the real directory lazily. Keep only a small
                     // preview here instead of materialising and sorting every file path.

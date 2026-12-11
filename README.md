@@ -1,10 +1,25 @@
-# DroidForge v0.9.0
+# DroidForge v1.0.0
 
 **Private APK Workspace — Decode. Edit. Rebuild. Sign.**
 
 DroidForge is an offline-first Android APK engineering application built with Kotlin and Jetpack Compose.
 
-## v0.9.0 — Professional Engineering Reliability
+## v1.0.0 — Branded APK Engineering & Decompile Options
+
+### Launcher identity
+- Added DroidForge adaptive and legacy launcher icons using the new green Android/toolkit artwork.
+- The same brand artwork is used on the splash screen and private workspace header.
+
+### Installed application browser
+- Displays each installed app's actual launcher icon, app label, package name, version and split count.
+- Keeps base and split APK extraction in app-private storage.
+
+### Decompile options
+- Added an APK decompilation options dialog before selecting or decoding an APK.
+- Options include resource XML decoding, root `classes*.dex` disassembly, all nested `*.dex` disassembly, and `.nomedia` creation.
+- Added a choice to decode standard Android XML resources or all XML entries in the APK.
+- DEX disassembly runs on the background dispatcher and failures are recorded as project warnings.
+- Original APK and original compiled XML remain preserved in the private project backup.
 
 ### Editor improvements
 - Added literal, case-sensitive Find & Replace All to the Sora-based editor.
