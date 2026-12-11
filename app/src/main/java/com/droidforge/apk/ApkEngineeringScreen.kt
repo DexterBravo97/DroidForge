@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +90,8 @@ fun ApkEngineeringScreen(
     var resourceSummary by remember(projectRoot.absolutePath) { mutableStateOf<ResourceTableSummary?>(null) }
     var dexCount by remember(projectRoot.absolutePath) { mutableStateOf(0) }
     var selectedResource by remember { mutableStateOf<ResourceFile?>(null) }
+    var resourceQuery by remember { mutableStateOf("") }
+    var resourceCategory by remember { mutableStateOf("All") }
     var refreshKey by remember { mutableStateOf(0) }
     var isBusy by remember { mutableStateOf(false) }
     var operation by remember { mutableStateOf("") }
@@ -100,6 +105,21 @@ fun ApkEngineeringScreen(
     var keyStoreAlias by remember { mutableStateOf("") }
     var storePassword by remember { mutableStateOf("") }
     var keyPassword by remember { mutableStateOf("") }
+
+    val resourceCategories = remember(resources) {
+        listOf("All") + resources.map { it.category }.distinct().sorted()
+    }
+    val visibleResources = remember(resources, resourceQuery, resourceCategory) {
+        resources.filter { item ->
+            (resourceCategory == "All" || item.category == resourceCategory) &&
+                (resourceQuery.isBlank() || item.relativePath.contains(resourceQuery.trim(), ignoreCase = true))
+        }
+    }
+
+    // Keystore copies live only in this screen's private cache session.
+    DisposableEffect(keyStoreFile) {
+        onDispose { keyStoreFile?.delete() }
+    }
 
     LaunchedEffect(projectRoot.absolutePath, refreshKey) {
         val result = withContext(Dispatchers.IO) {
@@ -235,11 +255,34 @@ fun ApkEngineeringScreen(
             if (resources.isEmpty()) {
                 Text("No files were found under res/.", color = EngineeringMuted, fontSize = 12.sp)
             } else {
+                OutlinedTextField(
+                    value = resourceQuery,
+                    onValueChange = { resourceQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Search resource paths") }
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(resourceCategories) { category ->
+                        FilterChip(
+                            selected = resourceCategory == category,
+                            onClick = { resourceCategory = category },
+                            label = { Text(category, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Text("${visibleResources.size} matching resource(s)", color = EngineeringMuted, fontSize = 9.sp)
+                if (visibleResources.isEmpty()) {
+                    Text("No resources match this search/filter.", color = EngineeringMuted, fontSize = 12.sp)
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().height(205.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    items(resources, key = { it.relativePath }) { item ->
+                    items(visibleResources, key = { it.relativePath }) { item ->
                         val selected = selectedResource?.relativePath == item.relativePath
                         Row(
                             Modifier.fillMaxWidth()
@@ -272,6 +315,22 @@ fun ApkEngineeringScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = EngineeringGreen, contentColor = Color(0xFF062012))
                     ) { Icon(Icons.Filled.Image, contentDescription = null); Text(" Replace", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 }
+                OutlinedButton(
+                    onClick = {
+                        val target = selectedResource?.file ?: return@OutlinedButton
+                        scope.launch {
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) { ResourceEngineering.restoreOriginal(projectRoot, target) }
+                            }
+                            result.onSuccess {
+                                status = "Restored original ${target.name}. Backup retained."
+                                refreshKey++
+                            }.onFailure { error = it.message ?: "Could not restore original resource." }
+                        }
+                    },
+                    enabled = selectedResource?.let { ResourceEngineering.hasOriginalBackup(projectRoot, it.file) } == true && !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Restore original resource", fontSize = 10.sp) }
             }
 
             Divider(color = Color(0xFF35443A))
@@ -300,6 +359,7 @@ fun ApkEngineeringScreen(
                         Text("BUILD OUTPUT", color = EngineeringGreen, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         Text(result.unsignedApk.absolutePath, color = Color.White, fontSize = 10.sp)
                         Text("${result.entryCount} entries • ${formatEngineeringBytes(result.unsignedApk.length())}", color = EngineeringMuted, fontSize = 10.sp)
+                        Text("Container validation passed • ${result.validation.dexEntryCount} DEX • Manifest ${formatEngineeringBytes(result.validation.manifestSize)}", color = EngineeringGreen, fontSize = 10.sp)
                         Text("DEX replacements: ${result.replacedDexEntries.size} • Original XML restored: ${result.preservedBinaryXmlEntries.size}", color = EngineeringMuted, fontSize = 10.sp)
                         result.warnings.forEach { Text("• $it", color = Color(0xFFFFD180), fontSize = 9.sp) }
                     }
@@ -387,7 +447,13 @@ fun ApkEngineeringScreen(
                             Text(if (report.verified) " SIGNATURE VERIFIED" else " SIGNATURE NOT VERIFIED", color = if (report.verified) EngineeringGreen else Color(0xFFFF8A80), fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                         Text("V1: ${report.v1} • V2: ${report.v2} • V3: ${report.v3}", color = EngineeringMuted, fontSize = 10.sp)
-                        report.signerSubject?.let { Text("Signer: $it", color = Color.White, fontSize = 9.sp) }
+                        report.signerSubject?.let { Text("Subject: $it", color = Color.White, fontSize = 9.sp) }
+                        report.signerIssuer?.let { Text("Issuer: $it", color = EngineeringMuted, fontSize = 9.sp) }
+                        report.certificateSerialHex?.let { Text("Serial: $it", color = EngineeringMuted, fontSize = 9.sp) }
+                        report.certificateValidFrom?.let { Text("Valid from: $it", color = EngineeringMuted, fontSize = 9.sp) }
+                        report.certificateValidUntil?.let { Text("Valid until: $it", color = EngineeringMuted, fontSize = 9.sp) }
+                        report.certificateValidNow?.let { Text("Certificate currently valid: $it", color = if (it) EngineeringGreen else Color(0xFFFFB4AB), fontSize = 9.sp) }
+                        report.certificateSha256?.let { Text("SHA-256: $it", color = EngineeringMuted, fontSize = 8.sp) }
                         report.errors.take(5).forEach { Text("Error: $it", color = Color(0xFFFFB4AB), fontSize = 9.sp) }
                         report.warnings.take(5).forEach { Text("Warning: $it", color = Color(0xFFFFD180), fontSize = 9.sp) }
                     }

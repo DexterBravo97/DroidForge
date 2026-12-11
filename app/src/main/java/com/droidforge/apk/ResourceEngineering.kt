@@ -52,6 +52,36 @@ object ResourceEngineering {
 
     fun canReplace(file: File): Boolean = file.extension.lowercase(Locale.ROOT) in replaceableExtensions
 
+    fun originalBackup(projectRoot: File, target: File): File {
+        val root = projectRoot.canonicalFile
+        val selected = target.canonicalFile
+        require(selected.path.startsWith(root.path + File.separator)) {
+            "Selected resource is outside this project."
+        }
+        val relative = selected.relativeTo(root).invariantSeparatorsPath
+        return File(root, ".droidforge-backups/resources/$relative")
+    }
+
+    fun hasOriginalBackup(projectRoot: File, target: File): Boolean =
+        runCatching { originalBackup(projectRoot, target).isFile }.getOrDefault(false)
+
+    /** Restores the first original copy while retaining it as a reusable backup. */
+    fun restoreOriginal(projectRoot: File, target: File): File {
+        require(target.isFile) { "Selected resource no longer exists." }
+        val backup = originalBackup(projectRoot, target)
+        require(backup.isFile) { "No original backup exists for this resource." }
+        val temporary = File(target.parentFile, target.name + ".droidforge-restore")
+        backup.inputStream().buffered().use { input ->
+            temporary.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        require(temporary.length() == backup.length()) { "Original resource restore verification failed." }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+        return target
+    }
+
     fun replaceResource(projectRoot: File, target: File, replacement: File): File {
         val canonicalRoot = projectRoot.canonicalFile
         val canonicalTarget = target.canonicalFile

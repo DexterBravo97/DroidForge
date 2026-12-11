@@ -8,6 +8,8 @@ import java.io.FileOutputStream
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -20,7 +22,15 @@ import com.android.apksig.ApkVerifier
     val entryCount: Int,
     val replacedDexEntries: List<String>,
     val preservedBinaryXmlEntries: List<String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val validation: ApkArchiveValidation
+)
+
+data class ApkArchiveValidation(
+    val entryCount: Int,
+    val dexEntryCount: Int,
+    val manifestSize: Long,
+    val duplicateEntries: Boolean
 )
 
 data class ApkSignatureReport(
@@ -30,15 +40,21 @@ data class ApkSignatureReport(
     val v2: Boolean,
     val v3: Boolean,
     val signerSubject: String?,
+    val signerIssuer: String?,
+    val certificateSerialHex: String?,
+    val certificateValidFrom: String?,
+    val certificateValidUntil: String?,
+    val certificateValidNow: Boolean?,
+    val certificateSha256: String?,
     val errors: List<String>,
     val warnings: List<String>
 )
 
 /**
- * Safe workspace APK repackager for v0.7.0.
+ * Safe workspace APK repackager for DroidForge v0.9.0.
  * It restores original compiled AXML from .droidforge-original, includes user-replaced
  * non-XML resources and swaps in the latest assembled DEX outputs where available.
- * XML source edits and resources.arsc edits are not compiled in this release.
+ * Text XML source edits and resources.arsc edits are not compiled in this release.
  */
 object ApkBuildEngine {
     private const val MAX_ENTRIES = 30_000
@@ -62,6 +78,7 @@ object ApkBuildEngine {
                 dir == projectRoot || dir.name !in internalDirectories && !dir.name.startsWith(".droidforge-")
             }
             .filter { it.isFile }
+            .filterNot { isWorkspaceTemporaryFile(it) }
             .filter { file -> runCatching { file.canonicalPath.startsWith(projectRoot.canonicalPath + File.separator) }.getOrDefault(false) }
             .toList()
         require(files.size <= MAX_ENTRIES) { "Project contains more than $MAX_ENTRIES files." }
@@ -128,14 +145,51 @@ object ApkBuildEngine {
                 }
             }
             require(count > 0 && output.length() > 0L) { "APK packaging produced an empty archive." }
-            warnings += "Decoded XML source edits are not recompiled in v0.7.0; original compiled AXML was restored."
-            warnings += "resources.arsc is preserved unchanged. Resource table editing and AAPT2 linking are not included yet."
+            val validation = validateBuiltApk(output)
+            warnings += "Edited text XML is not compiled into binary AXML by this build; original compiled XML is restored."
+            warnings += "resources.arsc is preserved unchanged; full resource-table recompilation is not included."
             if (replacedDex.isEmpty()) warnings += "No assembled DEX replacement was found; original DEX files were included."
-            return ApkBuildResult(output, count, replacedDex, preservedXml, warnings)
+            return ApkBuildResult(output, count, replacedDex, preservedXml, warnings, validation)
         } catch (error: Exception) {
             output.delete()
             throw error
         }
+    }
+
+    /** Validates the generated ZIP/APK container before reporting a successful build. */
+    fun validateBuiltApk(apk: File): ApkArchiveValidation {
+        require(apk.isFile && apk.length() > 0L) { "Built APK is missing or empty." }
+        ZipFile(apk).use { zip ->
+            val names = HashSet<String>()
+            var entries = 0
+            var dexEntries = 0
+            var manifestSize = -1L
+            val enumeration = zip.entries()
+            while (enumeration.hasMoreElements()) {
+                val entry = enumeration.nextElement()
+                entries++
+                require(entries <= MAX_ENTRIES) { "Built APK contains too many ZIP entries." }
+                val name = entry.name.replace('\\', '/')
+                require(!name.startsWith('/') && !name.split('/').any { it == ".." || it == "." }) {
+                    "Built APK contains an unsafe ZIP path: $name"
+                }
+                require(names.add(name)) { "Built APK contains a duplicate ZIP entry: $name" }
+                require(!name.startsWith(".droidforge-")) { "Internal DroidForge workspace data was included in the APK: $name" }
+                if (name.endsWith(".dex", ignoreCase = true)) dexEntries++
+                if (name == "AndroidManifest.xml") manifestSize = entry.size
+            }
+            require(manifestSize > 0L) { "Built APK does not contain a valid AndroidManifest.xml entry." }
+            return ApkArchiveValidation(entries, dexEntries, manifestSize, duplicateEntries = false)
+        }
+    }
+
+    private fun isWorkspaceTemporaryFile(file: File): Boolean {
+        val name = file.name.lowercase(Locale.ROOT)
+        return name.endsWith(".droidforge-backup") ||
+            name.endsWith(".droidforge-tmp") ||
+            name.endsWith(".droidforge-new") ||
+            name.endsWith(".droidforge-restore") ||
+            name.startsWith(".droidforge-")
     }
 
     private fun findAssembledDexReplacements(projectRoot: File): Map<String, File> {
@@ -215,7 +269,7 @@ object ApkSigningEngine {
                 .setV2SigningEnabled(true)
                 .setV3SigningEnabled(true)
                 .setV4SigningEnabled(false)
-                .setCreatedBy("DroidForge v0.8.0")
+                .setCreatedBy("DroidForge v0.9.0")
                 .build()
                 .sign()
             require(outputApk.isFile && outputApk.length() > 0L) { "APK signer did not create an output file." }
@@ -229,13 +283,26 @@ object ApkSigningEngine {
     fun verify(apk: File): ApkSignatureReport {
         require(apk.isFile && apk.length() > 0L) { "APK file does not exist or is empty." }
         val result = ApkVerifier.Builder(apk).build().verify()
+        val certificate = result.signerCertificates.firstOrNull()
+        val fingerprint = certificate?.encoded?.let { encoded ->
+            MessageDigest.getInstance("SHA-256").digest(encoded).joinToString(":") {
+                "%02X".format(Locale.ROOT, it.toInt() and 0xff)
+            }
+        }
+        val validNow = certificate?.let { cert -> runCatching { cert.checkValidity(); true }.getOrDefault(false) }
         return ApkSignatureReport(
             apk = apk,
             verified = result.isVerified,
             v1 = result.isVerifiedUsingV1Scheme,
             v2 = result.isVerifiedUsingV2Scheme,
             v3 = result.isVerifiedUsingV3Scheme,
-            signerSubject = result.signerCertificates.firstOrNull()?.subjectX500Principal?.name,
+            signerSubject = certificate?.subjectX500Principal?.name,
+            signerIssuer = certificate?.issuerX500Principal?.name,
+            certificateSerialHex = certificate?.serialNumber?.toString(16)?.uppercase(Locale.ROOT),
+            certificateValidFrom = certificate?.notBefore?.toInstant()?.toString(),
+            certificateValidUntil = certificate?.notAfter?.toInstant()?.toString(),
+            certificateValidNow = validNow,
+            certificateSha256 = fingerprint,
             errors = result.allErrors.map { it.toString() },
             warnings = result.warnings.map { it.toString() }
         )

@@ -1,8 +1,37 @@
-# DroidForge v0.8.1
+# DroidForge v0.9.0
 
 **Private APK Workspace — Decode. Edit. Rebuild. Sign.**
 
 DroidForge is an offline-first Android APK engineering application built with Kotlin and Jetpack Compose.
+
+## v0.9.0 — Professional Engineering Reliability
+
+### Editor improvements
+- Added literal, case-sensitive Find & Replace All to the Sora-based editor.
+- Shows the number of matching occurrences before replacement.
+- Keeps the existing large-file loading safeguards, background I/O, undo/redo and save backups.
+
+### Resource engineering
+- Added resource-path search and category filters.
+- Added restore-original for resources previously replaced through DroidForge.
+- Original resource backups remain in the private project workspace.
+
+### APK build validation
+- The builder validates the generated APK ZIP container before reporting success.
+- Checks for a non-empty AndroidManifest.xml, duplicate entry names, unsafe paths and leaked DroidForge workspace data.
+- Excludes editor backup and temporary files from APK output.
+- Reports APK entry count, DEX count and manifest size.
+
+### Signing and certificate inspection
+- Retains JKS and PKCS12 signing with v1/v2/v3 signatures and apksig verification.
+- Displays signer subject, issuer, serial number, validity dates and SHA-256 certificate fingerprint.
+- Keystore copies are held in app-private cache and deleted when the signing screen is closed or the selected keystore is replaced.
+
+### Important limitations
+- Find & Replace is literal and case-sensitive; it is not a regex engine.
+- Binary XML edits are not compiled back to AXML yet; the builder restores original compiled XML.
+- resources.arsc is inspected and preserved, but full resource-table editing and AAPT2 linking are not implemented.
+- The APK builder validates the archive container; it does not guarantee that every modified APK will install or run. Test on a device/emulator.
 
 ## v0.8.0 — Private APK Space
 

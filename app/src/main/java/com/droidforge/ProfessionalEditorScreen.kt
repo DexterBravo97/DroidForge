@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
@@ -19,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +74,9 @@ fun ProfessionalEditorScreen(
     var isSaving by remember { mutableStateOf(false) }
     var showCloseDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var showFindReplace by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var replacementQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(initialFile.absolutePath) {
         isLoading = true
@@ -161,6 +166,9 @@ fun ProfessionalEditorScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showFindReplace = true }, enabled = editor != null && !isSaving) {
+                        Icon(Icons.Filled.Search, contentDescription = "Find and replace", tint = EditorGreen)
+                    }
                     IconButton(onClick = { editor?.undo() }, enabled = editor != null && !isSaving) {
                         Icon(Icons.Filled.Undo, contentDescription = "Undo", tint = EditorGreen)
                     }
@@ -242,6 +250,61 @@ fun ProfessionalEditorScreen(
                 }
             }
         }
+    }
+
+    if (showFindReplace) {
+        val currentText = editor?.text?.toString().orEmpty()
+        val matches = TextEditOperations.countOccurrences(currentText, findQuery)
+        AlertDialog(
+            onDismissRequest = { showFindReplace = false },
+            title = { Text("Find & Replace", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    OutlinedTextField(
+                        value = findQuery,
+                        onValueChange = { findQuery = it },
+                        label = { Text("Find (case-sensitive)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = replacementQuery,
+                        onValueChange = { replacementQuery = it },
+                        label = { Text("Replace with") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        if (findQuery.isBlank()) "Enter text to find."
+                        else "$matches matching occurrence(s)",
+                        color = EditorMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = matches > 0 && !isSaving,
+                    onClick = {
+                        val view = editor
+                        if (view != null && findQuery.isNotEmpty()) {
+                            val before = view.text.toString()
+                            val after = TextEditOperations.replaceAllLiteral(before, findQuery, replacementQuery)
+                            if (after != before) {
+                                view.setText(after)
+                                isDirty = true
+                                statusMessage = "Replaced $matches occurrence(s)"
+                            }
+                        }
+                        showFindReplace = false
+                    }
+                ) { Text("Replace all", color = EditorGreen) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFindReplace = false }) { Text("Close", color = EditorMuted) }
+            },
+            containerColor = EditorSurface
+        )
     }
 
     if (showCloseDialog) {

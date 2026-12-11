@@ -27,6 +27,8 @@ class ApkBuildEngineTest {
         val compiledLayout = byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00)
         File(root, ".droidforge-original/res/layout/main.xml").apply { parentFile!!.mkdirs(); writeBytes(compiledLayout) }
         File(root, "res/drawable/icon.png").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+        File(root, "res/drawable/icon.png.droidforge-backup").writeBytes(byteArrayOf(9, 9, 9))
+        File(root, "res/drawable/icon.png.droidforge-tmp").writeBytes(byteArrayOf(8, 8, 8))
         File(root, "resources.arsc").writeBytes(byteArrayOf(9, 8, 7))
         val originalDex = File(root, "classes.dex").apply { writeBytes(byteArrayOf(1, 1, 1)) }
         val smaliDir = File(root, ".droidforge-smali/classes").apply { mkdirs() }
@@ -48,8 +50,24 @@ class ApkBuildEngineTest {
             assertTrue(zip.getEntry(".droidforge-original/source.apk") == null)
             assertTrue(zip.getEntry(".droidforge-original/project.properties") == null)
             assertTrue(zip.getEntry("META-INF/OLD.RSA") == null)
+            assertTrue(zip.getEntry("res/drawable/icon.png.droidforge-backup") == null)
+            assertTrue(zip.getEntry("res/drawable/icon.png.droidforge-tmp") == null)
         }
         assertTrue(manifest.isFile)
+        assertEquals(1, result.validation.dexEntryCount)
+        assertTrue(result.validation.entryCount > 0)
+        assertTrue(result.validation.manifestSize > 0L)
+    }
+
+    @Test
+    fun restoreResourceRestoresFirstOriginalBackup() {
+        val root = temp.newFolder("restore-project")
+        val target = File(root, "res/drawable/icon.png").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+        val replacement = File(temp.root, "restore-replacement.png").apply { writeBytes(byteArrayOf(7, 7, 7)) }
+        ResourceEngineering.replaceResource(root, target, replacement)
+        ResourceEngineering.restoreOriginal(root, target)
+        assertArrayEquals(byteArrayOf(1, 2, 3), target.readBytes())
+        assertTrue(ResourceEngineering.hasOriginalBackup(root, target))
     }
 
     @Test
